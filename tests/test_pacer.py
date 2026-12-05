@@ -533,6 +533,45 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["stats"]["upstream_429s"], 1)
         self.assertEqual(snapshot["stats"]["admitted"], 2)
 
+    async def test_abandoned_queued_request_never_reaches_upstream(self) -> None:
+        lane = self.proxy.lanes["openai"]
+        blockers = [
+            await lane.acquire(estimated_tokens=10)
+            for _ in range(lane.limits.concurrency)
+        ]
+
+        def send_request() -> socket.socket:
+            sock = socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0)
+            body = b'{"model":"gpt-5"}'
+            sock.sendall(
+                b"POST /chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode("latin-1")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            return sock
+
+        sock = await asyncio.to_thread(send_request)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and lane.snapshot()["queued"] == 0:
+            await asyncio.sleep(0.02)
+        self.assertEqual(lane.snapshot()["queued"], 1)
+
+        sock.close()  # the client hangs up while still queued
+        await asyncio.sleep(0.2)
+        for blocker in blockers:  # the slot opens...
+            await lane.release(blocker)
+        await asyncio.sleep(0.6)  # ...and must not dispatch the abandoned request
+
+        self.assertEqual(
+            _MockUpstreamHandler.recorded_paths,
+            [],
+            "an abandoned queued request must not spend upstream quota",
+        )
+        self.assertEqual(lane.snapshot()["in_flight"], 0)
+
     async def test_health_and_status_endpoints(self) -> None:
         def get_json(path: str) -> dict:
             with urllib.request.urlopen(f"{self.proxy_url}{path}", timeout=5.0) as resp:

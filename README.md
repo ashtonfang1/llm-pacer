@@ -211,6 +211,18 @@ CLI / SDK ──▶ detect lane + wire format ──▶ per-provider FIFO queue
 - **Cooldowns are lane-wide**: one upstream `429` benches the provider for everyone, so
   a second CLI on the same key cannot hammer the wall behind your back.
 
+## Measured, not asserted
+
+The claims above are pinned by tests that fail when the behaviour regresses:
+
+- **Streaming latency** — a deliberately trickling upstream sends one frame, waits
+  1.5 s, then finishes. The first frame reaches the client in milliseconds; with a plain
+  `read(4096)` the same test measures 1.5 s and fails.
+- **Shutdown** — `close()` returns in under 0.1 s with a live SSE stream open, instead
+  of waiting for the upstream to finish.
+- **Abandoned requests** — a client that hangs up while still queued is never dispatched
+  upstream, and its concurrency slot is returned rather than leaked.
+
 ## Design rules (non-negotiable)
 
 1. **No model fallbacks.** A request either reaches the model you named or fails loudly.

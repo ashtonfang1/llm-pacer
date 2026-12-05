@@ -44,6 +44,10 @@ logger = logging.getLogger("llm_pacer")
 MAX_DYNAMIC_LANES = 256
 
 
+class ClientDisconnectedError(Exception):
+    """Raised when the caller hung up while its request waited for a lane slot."""
+
+
 class PacerProxyServer:
     """Zero-dependency asyncio proxy that queues and paces CLI LLM traffic without model fallbacks."""
 
@@ -51,14 +55,7 @@ class PacerProxyServer:
         self.config = config
         self.started_at = time.time()
         self.lanes: Dict[str, ProviderLane] = {
-            name: ProviderLane(
-                name=name,
-                limits=limits,
-                max_queue_size=config.max_queue_size,
-                max_queue_wait_sec=config.max_queue_wait_sec,
-                heartbeat_interval_sec=config.heartbeat_interval_sec,
-            )
-            for name, limits in config.providers.items()
+            name: self._new_lane(name, limits) for name, limits in config.providers.items()
         }
         self._lane_lock = asyncio.Lock()
         self._server: Optional[asyncio.AbstractServer] = None
@@ -71,6 +68,16 @@ class PacerProxyServer:
         self._executor = ThreadPoolExecutor(
             max_workers=pool_size,
             thread_name_prefix="llm-pacer-upstream",
+        )
+
+    def _new_lane(self, name: str, limits: ProviderLimits) -> ProviderLane:
+        """Build a lane with this server's queue settings (shared by every lane source)."""
+        return ProviderLane(
+            name=name,
+            limits=limits,
+            max_queue_size=self.config.max_queue_size,
+            max_queue_wait_sec=self.config.max_queue_wait_sec,
+            heartbeat_interval_sec=self.config.heartbeat_interval_sec,
         )
 
     @property
@@ -178,13 +185,7 @@ class PacerProxyServer:
                         profile.dynamic_upstream_url, wire_format=profile.wire_format
                     )
                     self.config.providers[lane_key] = limits
-                    lane = ProviderLane(
-                        name=lane_key,
-                        limits=limits,
-                        max_queue_size=self.config.max_queue_size,
-                        max_queue_wait_sec=self.config.max_queue_wait_sec,
-                        heartbeat_interval_sec=self.config.heartbeat_interval_sec,
-                    )
+                    lane = self._new_lane(lane_key, limits)
                     lane.ensure_started()
                     self.lanes[lane_key] = lane
                 return self.lanes[lane_key], self.config.providers[lane_key]
@@ -199,13 +200,7 @@ class PacerProxyServer:
             preset_limits = self.config.resolve_preset_limits(profile.provider)
             if preset_limits is not None:
                 self.config.providers[profile.provider] = preset_limits
-                lane = ProviderLane(
-                    name=profile.provider,
-                    limits=preset_limits,
-                    max_queue_size=self.config.max_queue_size,
-                    max_queue_wait_sec=self.config.max_queue_wait_sec,
-                    heartbeat_interval_sec=self.config.heartbeat_interval_sec,
-                )
+                lane = self._new_lane(profile.provider, preset_limits)
                 lane.ensure_started()
                 self.lanes[profile.provider] = lane
                 return lane, preset_limits
@@ -218,13 +213,7 @@ class PacerProxyServer:
                     "https://api.openai.com", wire_format="openai"
                 )
                 self.config.providers["openai"] = fallback_limits
-                fallback = ProviderLane(
-                    name="openai",
-                    limits=fallback_limits,
-                    max_queue_size=self.config.max_queue_size,
-                    max_queue_wait_sec=self.config.max_queue_wait_sec,
-                    heartbeat_interval_sec=self.config.heartbeat_interval_sec,
-                )
+                fallback = self._new_lane("openai", fallback_limits)
                 self.lanes["openai"] = fallback
             fallback.ensure_started()
             return fallback, self.config.providers["openai"]
@@ -304,7 +293,7 @@ class PacerProxyServer:
                 await self._dispatch_websocket_upgrade(reader, writer, method, headers, profile)
                 return
 
-            await self._dispatch_proxied_request(writer, method, headers, body, profile)
+            await self._dispatch_proxied_request(reader, writer, method, headers, body, profile)
 
         except DisallowedUpstreamError as sec_exc:
             await self._send_json(
@@ -420,13 +409,7 @@ class PacerProxyServer:
                     raise DisallowedUpstreamError("Maximum dynamic lane cap reached.")
                 limits = self.config.build_dynamic_limits(f"https://{host}:{port}", wire_format="passthrough")
                 self.config.providers[lane_name] = limits
-                self.lanes[lane_name] = ProviderLane(
-                    name=lane_name,
-                    limits=limits,
-                    max_queue_size=self.config.max_queue_size,
-                    max_queue_wait_sec=self.config.max_queue_wait_sec,
-                    heartbeat_interval_sec=self.config.heartbeat_interval_sec,
-                )
+                self.lanes[lane_name] = self._new_lane(lane_name, limits)
             lane = self.lanes[lane_name]
             lane.ensure_started()
 
@@ -517,8 +500,55 @@ class PacerProxyServer:
                     pass
             await lane.release(lease)
 
+    async def _acquire_slot(
+        self,
+        lane: ProviderLane,
+        profile: RequestProfile,
+        reader: Optional[asyncio.StreamReader],
+        on_heartbeat,
+    ):
+        """Wait for a lane slot, abandoning the wait if the client hangs up.
+
+        Without this, a Ctrl-C during a quiet queue wait still dispatches upstream once
+        the slot opens, spending quota for a response nobody will read. The reader is
+        safe to watch because every reply uses `Connection: close`, so a client never
+        pipelines a second request on the same socket.
+        """
+        acquire_task = asyncio.create_task(
+            lane.acquire(estimated_tokens=profile.estimated_tokens, on_heartbeat=on_heartbeat)
+        )
+        if reader is None:
+            return await acquire_task
+
+        watcher = asyncio.create_task(reader.read(1))
+        try:
+            done, _ = await asyncio.wait(
+                {acquire_task, watcher}, return_when=asyncio.FIRST_COMPLETED
+            )
+        except asyncio.CancelledError:
+            acquire_task.cancel()
+            watcher.cancel()
+            raise
+
+        if acquire_task in done:
+            watcher.cancel()
+            try:
+                return acquire_task.result()
+            except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError):
+                raise
+            except Exception as exc:  # a failed heartbeat write means the client left
+                raise ClientDisconnectedError(str(exc)) from exc
+
+        acquire_task.cancel()
+        try:
+            await acquire_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        raise ClientDisconnectedError("Client disconnected while waiting in the queue.")
+
     async def _dispatch_proxied_request(
         self,
+        reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         method: str,
         headers: Dict[str, str],
@@ -541,10 +571,10 @@ class PacerProxyServer:
         attempt = 0
         while True:
             try:
-                lease = await lane.acquire(
-                    estimated_tokens=profile.estimated_tokens,
-                    on_heartbeat=heartbeat_cb,
-                )
+                lease = await self._acquire_slot(lane, profile, reader, heartbeat_cb)
+            except ClientDisconnectedError as gone:
+                logger.debug("Client left before %s admitted it: %s", profile.provider, gone)
+                return
             except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError) as q_err:
                 await self._send_provider_error(
                     writer,

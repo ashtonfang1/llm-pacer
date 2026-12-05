@@ -46,8 +46,10 @@ so it cannot be automated from a clean checkout:
      permissions:
        id-token: write
      steps:
-       - uses: actions/download-artifact@v4
-         with: { name: dist, path: dist }
+       - uses: actions/checkout@v4
+       - uses: actions/setup-python@v5
+         with: { python-version: "3.12" }
+       - run: python -m pip install --upgrade build && python -m build
        - uses: pypa/gh-action-pypi-publish@release/v1
    ```
 
