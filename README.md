@@ -13,6 +13,7 @@ sockets alive with SSE heartbeats — **without ever swapping your model**.
 [![Dependencies: none](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#design-rules-non-negotiable)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Website](https://img.shields.io/badge/website-live-f5c469.svg)](https://ashtonfang1.github.io/llm-pacer/)
 
 <img src="assets/demo.gif" alt="llm-pacer demo: five bursty streaming requests, queued in FIFO order with SSE heartbeats, ending with zero upstream 429s" width="880">
 

@@ -1,8 +1,10 @@
 # Launch kit
 
 Everything in the repository is done: code, tests, README, demo GIF, CI, release
-workflow. The repository settings that a `git push` cannot carry are set too. Two
-setup steps still need your browser, and the launch posts need you too.
+workflow, and a landing page published at
+[ashtonfang1.github.io/llm-pacer](https://ashtonfang1.github.io/llm-pacer/). The
+repository settings that a `git push` cannot carry are set too. Two setup steps still
+need your browser, and the launch posts need you too.
 
 ---
 
