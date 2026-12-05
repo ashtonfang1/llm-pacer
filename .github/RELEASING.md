@@ -40,17 +40,19 @@ Check that the workflow turned green and that the release page lists
 
 ### If the release job fails or the assets are wrong
 
-The workflow builds from the pushed tag, so re-running the job rebuilds the same
-files and replaces any asset already on the release:
+The workflow builds from the pushed tag, and its publish step regenerates the release
+notes, so **do not re-run the job to repair files**: a re-run rewrites the release
+body, and `v0.2.0`'s is hand-written. Repair only the attachments:
 
 ```bash
-gh run list --workflow release.yml --limit 1
-gh run rerun <run-id>
+python -m pip install --upgrade build
+python -m build
+gh release upload "v$VERSION" dist/* --clobber
 gh release view "v$VERSION" --json assets --jq '.assets[].name'
 ```
 
-Cut a new tag (for example `v0.2.1`) rather than moving a published tag: the tagged
-commit is what the assets were built from.
+For a broken build, cut a new tag (for example `v0.2.1`) rather than moving a
+published tag: the tagged commit is what the assets were built from.
 
 ## PyPI (optional, one-time setup required)
 

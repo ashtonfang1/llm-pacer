@@ -15,7 +15,7 @@ setup steps still need your browser, and the launch posts need you too.
   `codex`, `gemini-cli`, `openai`, `anthropic`, `proxy`, `python`, `developer-tools`.
   These are what GitHub search and the topic pages index.
 - **`v0.2.0` tag** at `edf25c4`. The tag push ran the
-  [`Release`](workflows/release.yml) workflow — tests, build, publish — so the
+  [`Release`](workflows/release.yml) workflow — tests, build, publish — and the
   release page carries the sdist and the wheel, both built from the tagged commit.
 - **Discussions** on with GitHub's default categories, and
   [Discussion #1](https://github.com/ashtonfang1/llm-pacer/discussions/1) ("Start here:
@@ -47,9 +47,10 @@ profile visit.
 Changing a setting or cutting a release is covered once, in
 [`.github/RELEASING.md`](RELEASING.md), so there is a single copy to keep correct.
 In short: push a `v*` tag and `release.yml` tests, builds and publishes with
-generated notes; if that run fails, fix it and re-run the job, which rebuilds and
-replaces the attached files. Every `gh` one-liner here assumes `gh auth login` has
-been run once.
+generated notes. If only the attached files are wrong, upload new ones with
+`gh release upload "v$VERSION" dist/* --clobber` instead of re-running the job,
+which would regenerate the release notes. Every `gh` one-liner here assumes
+`gh auth login` has been run once.
 
 ---
 
