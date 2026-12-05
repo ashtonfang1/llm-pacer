@@ -85,7 +85,7 @@ docker build -t llm-pacer . && docker run --rm -p 127.0.0.1:8787:8787 llm-pacer
 ```
 
 Requires **Python 3.10+**. No third-party packages, ever — the whole proxy is stdlib
-`asyncio`, `http.client`, `ssl` and `unittest`.
+`asyncio`, `http.client` and `ssl`; the tests use stdlib `unittest`.
 
 ## Point your CLI at it
 
@@ -142,8 +142,12 @@ https://open.bigmodel.cn/api/paas/v4 + /chat/completions -> /api/paas/v4/chat/co
 
 ## Configure limits
 
-Limits are yours to set: what you put here is what the queue paces to. Defaults are
-conservative starting points, not guesses about your plan.
+Limits are yours to set. The queue dispatches at `rpm × safety_margin` and
+`tpm × safety_margin` (default margin `0.92`), so the configured number stays slightly
+below the provider's hard cliff — `rpm: 15` means an effective 13 requests per minute.
+`llm-pacer status` always reports the effective limit next to the configured one
+(`rpm_used / rpm_effective_limit`). Defaults are conservative starting points, not
+guesses about your plan.
 
 ```jsonc
 // pacer.config.json
@@ -154,7 +158,8 @@ conservative starting points, not guesses about your plan.
   "default_provider_limits": { "rpm": 30, "tpm": 100000, "rpd": 10000, "concurrency": 3 },
   "providers": {
     "gemini":    { "upstream_base_url": "https://generativelanguage.googleapis.com",
-                   "rpm": 15, "tpm": 250000, "rpd": 1500, "concurrency": 2 },
+                   "rpm": 15, "tpm": 250000, "rpd": 1500, "concurrency": 2,
+                   "safety_margin": 0.92 },
     "anthropic": { "upstream_base_url": "https://api.anthropic.com",
                    "rpm": 50, "tpm": 40000, "rpd": 10000, "concurrency": 3 },
     "my-vllm":   { "upstream_base_url": "http://127.0.0.1:8000/v1",
@@ -193,7 +198,7 @@ CLI / SDK ──▶ detect lane + wire format ──▶ per-provider FIFO queue
                                                   │
                           : heartbeat  (only while the request waits)
                                                   ▼
-                     upstream (byte-for-byte pass-through, same model)
+                     upstream (payload untouched, same model)
                                                   │
                      usage reconciled from the response into the TPM window
 ```
@@ -224,7 +229,7 @@ already have.
 ## Development
 
 ```bash
-make test     # python3 -m unittest discover -s tests -v   (16 tests, no deps)
+make test     # python3 -m unittest discover -s tests -v   (17 tests, no deps)
 make run      # serve with examples/pacer.config.json
 ```
 

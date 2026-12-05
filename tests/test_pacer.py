@@ -38,6 +38,7 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
     """Simulates Gemini, Anthropic, OpenAI, Groq (/openai/v1), OpenRouter (/api/v1), and WebSockets."""
 
     fail_first_429_count = 0
+    fail_first_statuses: list[int] = []
     recorded_paths: list[str] = []
 
     def log_message(self, format: str, *args) -> None:
@@ -70,6 +71,17 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
         _MockUpstreamHandler.recorded_paths.append(self.path)
         length = int(self.headers.get("Content-Length", "0"))
         raw_body = self.rfile.read(length) if length else b""
+
+        if _MockUpstreamHandler.fail_first_statuses:
+            status = _MockUpstreamHandler.fail_first_statuses.pop(0)
+            err = json.dumps({"error": {"message": "service overloaded"}}).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("retry-after", "0.25")
+            self.send_header("Content-Length", str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
 
         if _MockUpstreamHandler.fail_first_429_count > 0:
             _MockUpstreamHandler.fail_first_429_count -= 1
@@ -273,6 +285,7 @@ class TestRoutingAndPathNormalization(unittest.TestCase):
 class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         _MockUpstreamHandler.fail_first_429_count = 0
+        _MockUpstreamHandler.fail_first_statuses = []
         _MockUpstreamHandler.recorded_paths.clear()
         self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
         self.upstream_port = self.upstream.server_address[1]
@@ -485,6 +498,25 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_429["choices"][0]["message"]["content"], "Hi OpenAI")
         self.assertEqual(self.proxy.lanes["openai"].snapshot()["stats"]["upstream_429s"], 1)
 
+    async def test_upstream_503_cools_the_lane_and_retries(self) -> None:
+        _MockUpstreamHandler.fail_first_statuses = [503]
+
+        def post() -> dict:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/chat/completions",
+                data=b'{"model":"gpt-5"}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        res = await asyncio.to_thread(post)
+        self.assertEqual(res["choices"][0]["message"]["content"], "Hi OpenAI")
+        snapshot = self.proxy.lanes["openai"].snapshot()
+        self.assertEqual(snapshot["stats"]["upstream_429s"], 1)
+        self.assertEqual(snapshot["stats"]["admitted"], 2)
+
     async def test_health_and_status_endpoints(self) -> None:
         def get_json(path: str) -> dict:
             with urllib.request.urlopen(f"{self.proxy_url}{path}", timeout=5.0) as resp:
@@ -516,6 +548,7 @@ class TestStreamingAndDisconnect(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self) -> None:
         _MockUpstreamHandler.fail_first_429_count = 0
+        _MockUpstreamHandler.fail_first_statuses = []
         _MockUpstreamHandler.recorded_paths.clear()
         self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
         self.upstream_port = self.upstream.server_address[1]

@@ -8,6 +8,7 @@ import logging
 import ssl
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.client import responses as HTTP_REASON_PHRASES
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -61,6 +62,14 @@ class PacerProxyServer:
         }
         self._lane_lock = asyncio.Lock()
         self._server: Optional[asyncio.AbstractServer] = None
+        # Each streamed response pins one worker thread for its whole life, so the pool
+        # must be at least as large as the configured concurrency. The asyncio default
+        # (min(32, cpu+4)) silently stalls streams past that count on small machines.
+        configured_in_flight = sum(limits.concurrency for limits in config.providers.values())
+        self._executor = ThreadPoolExecutor(
+            max_workers=max(8, configured_in_flight + 8),
+            thread_name_prefix="llm-pacer-upstream",
+        )
 
     @property
     def bound_port(self) -> int:
@@ -88,6 +97,7 @@ class PacerProxyServer:
             await self._server.wait_closed()
         for lane in self.lanes.values():
             await lane.shutdown()
+        self._executor.shutdown(wait=False)
 
     def _find_configured_lane_by_endpoint(self, hostname: str, port: int, path: str = "") -> Optional[str]:
         h = hostname.lower()
@@ -520,7 +530,8 @@ class PacerProxyServer:
             actual_tokens: Optional[int] = None
             upstream_resp: Optional[UpstreamResponse] = None
             try:
-                upstream_resp = await asyncio.to_thread(
+                upstream_resp = await asyncio.get_running_loop().run_in_executor(
+                    self._executor,
                     open_upstream_request,
                     prov_cfg.upstream_base_url,
                     method,
@@ -532,7 +543,9 @@ class PacerProxyServer:
 
                 # Handle transient upstream 429 or 503/529 overload WITHOUT switching models
                 if upstream_resp.status in (429, 503, 529):
-                    err_body = await asyncio.to_thread(upstream_resp.read_all)
+                    err_body = await asyncio.get_running_loop().run_in_executor(
+                        self._executor, upstream_resp.read_all
+                    )
                     is_perm = upstream_resp.status == 429 and is_permanent_quota_or_billing_429(err_body)
                     actual_tokens = 0
                     if not is_perm and attempt < self.config.max_upstream_retries:
@@ -588,7 +601,9 @@ class PacerProxyServer:
                         sse_already_open=sse_headers_committed,
                     )
                 else:
-                    resp_body = await asyncio.to_thread(upstream_resp.read_all)
+                    resp_body = await asyncio.get_running_loop().run_in_executor(
+                        self._executor, upstream_resp.read_all
+                    )
                     if 200 <= upstream_resp.status < 300:
                         try:
                             actual_tokens = extract_actual_tokens_from_json(
@@ -667,7 +682,9 @@ class PacerProxyServer:
                 if not stop.is_set():
                     offer(None, timeout=2.0)
 
-        pump_task = asyncio.create_task(asyncio.to_thread(pump_blocking))
+        pump_task = asyncio.ensure_future(
+            loop.run_in_executor(self._executor, pump_blocking)
+        )
         try:
             while True:
                 chunk = await q.get()

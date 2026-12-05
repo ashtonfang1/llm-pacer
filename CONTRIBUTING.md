@@ -10,7 +10,7 @@ report with a repro.
 git clone https://github.com/ashtonfang1/llm-pacer
 cd llm-pacer
 python3 -m llm_pacer demo        # zero-key end-to-end check
-make test                        # 13 tests, no dependencies
+make test                        # full suite, no dependencies
 ```
 
 Nothing to install: Python 3.10+ and the standard library are the whole toolchain.
