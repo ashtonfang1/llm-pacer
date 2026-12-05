@@ -51,9 +51,12 @@ class ProviderLane:
         max_queue_wait_sec: float = 300.0,
         heartbeat_interval_sec: float = 8.0,
         clock: Callable[[], float] = time.monotonic,
+        credential: Optional[str] = None,
     ) -> None:
         self.name = name
         self.limits = limits
+        # Short salted key fingerprint when this lane is dedicated to one credential.
+        self.credential = credential
         self.max_queue_size = max_queue_size
         self.max_queue_wait_sec = max_queue_wait_sec
         self.heartbeat_interval_sec = heartbeat_interval_sec
@@ -304,6 +307,7 @@ class ProviderLane:
         self._prune_windows(now)
         return {
             "provider": self.name,
+            "credential": self.credential,
             "queued": len(self._queue),
             "in_flight": self._active_in_flight,
             "concurrency_limit": self.limits.concurrency,

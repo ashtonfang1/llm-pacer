@@ -80,7 +80,7 @@
           <a class="btn btn-ghost" href="https://github.com/ashtonfang1/llm-pacer">Star on GitHub</a>
         </div>
         <ul class="proof">
-          <li>24 stdlib tests</li>
+          <li>35 stdlib tests</li>
           <li>Python 3.10–3.13</li>
           <li>Zero dependencies</li>
           <li>MIT</li>
@@ -268,10 +268,10 @@
         <header class="section-head">
           <p class="kicker">Measured, not asserted</p>
           <h2>Claims with tests behind them.</h2>
-          <p class="section-sub">The suite is stdlib <code>unittest</code>: 24 tests that fail when the behaviour regresses, run on Python 3.10 through 3.13.</p>
+          <p class="section-sub">The suite is stdlib <code>unittest</code>: 35 tests that fail when the behaviour regresses, run on Python 3.10 through 3.13.</p>
         </header>
         <dl class="stats">
-          <div><dt>tests</dt><dd>24</dd></div>
+          <div><dt>tests</dt><dd>35</dd></div>
           <div><dt>runtime deps</dt><dd>0</dd></div>
           <div><dt>Python versions</dt><dd>4</dd></div>
           <div><dt>model fallbacks</dt><dd>0</dd></div>
@@ -360,6 +360,10 @@
         <details>
           <summary>Does it see or store my prompts?</summary>
           <p>It relays them and does not log them. There is no database, no telemetry upload and no analytics. The only state it keeps is counters and windows in memory.</p>
+        </details>
+        <details>
+          <summary>What if I use a key manager or an aggregator?</summary>
+          <p>Point one lane at the aggregator's base URL and keep using its key: llm-pacer forwards <code>Authorization</code>, <code>x-api-key</code>, <code>x-goog-api-key</code> and Gemini's <code>?key=</code> untouched. When one client sends several different static keys, each key gets its own queue, windows and cooldown, so one key's <code>429</code> never stalls the rest. OAuth tokens keep sharing the provider lane because they rotate.</p>
         </details>
       </div>
     </div>

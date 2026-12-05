@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, Optional, Set
@@ -22,6 +24,7 @@ class RequestProfile:
     wire_format: str = "openai"  # "gemini", "anthropic", "openai", or "passthrough"
     dynamic_upstream_url: Optional[str] = None
     is_websocket: bool = False
+    credential: Optional[str] = None  # short salted fingerprint, never the key itself
 
 
 _GEMINI_MODEL_RE = re.compile(
@@ -33,6 +36,70 @@ _BARE_GEMINI_MODEL_RE = re.compile(r"^/models/([^/:?]+):([^/?]+)(.*)$")
 _DYNAMIC_URL_IN_PATH_RE = re.compile(r"^/(?:u/)?(https?|wss?):/+([^/?#]+)(/.*)?$", re.IGNORECASE)
 
 _VERSION_SEG_RE = re.compile(r"^v\d+(?:beta|alpha)?$", re.IGNORECASE)
+
+# Lanes and /status need a stable id per credential, never the credential itself.
+# The salt is per process, so a fingerprint cannot be matched against the /status
+# output of another run, and a leaked status cannot be dictionary-tested offline.
+_CREDENTIAL_SALT = os.urandom(16)
+_CREDENTIAL_QUERY_KEYS = ("key", "api_key", "apikey", "api-key")
+_AUTH_SCHEMES = ("bearer", "token", "key", "apikey", "api-key")
+# OAuth access tokens rotate and share one account quota. Treating each refresh as a
+# new key would hand out a fresh RPM/RPD window every hour, which is how a pacer
+# stops pacing, so these stay on the provider lane.
+_ROTATING_TOKEN_PREFIXES = ("ya29.", "sk-ant-oat", "ghu_", "gho_", "ghs_")
+
+
+def _is_rotating_oauth_token(value: str) -> bool:
+    token = value.strip()
+    if not token:
+        return True
+    if token.lower().startswith(_ROTATING_TOKEN_PREFIXES):
+        return True
+    # A JWT is a short-lived session credential, not a long-lived API key.
+    return token.startswith("eyJ") and token.count(".") >= 2
+
+
+def credential_fingerprint(headers: Dict[str, str], raw_query: str = "") -> Optional[str]:
+    """Fingerprint the static API credential in a request, if it carries one.
+
+    Recognises `Authorization` (Bearer, Token, Key and custom schemes such as Basic),
+    `x-api-key`, `x-goog-api-key`, `api-key` and Gemini's `?key=` parameter. Only eight
+    hex characters of a salted BLAKE2s digest leave this function; the raw value is
+    never stored, logged or echoed. Rotating OAuth tokens return None so they keep
+    sharing the provider lane instead of resetting a fresh quota window per refresh.
+    """
+    lower = {k.lower(): str(v).strip() for k, v in headers.items()}
+    value = ""
+
+    auth = lower.get("authorization", "")
+    if auth:
+        scheme, _, rest = auth.partition(" ")
+        if scheme.lower() in _AUTH_SCHEMES:
+            value = rest.strip()
+        else:
+            value = auth  # Basic or a custom scheme: fingerprint the whole header
+
+    if not value:
+        value = (
+            lower.get("x-goog-api-key")
+            or lower.get("x-api-key")
+            or lower.get("api-key")
+            or ""
+        )
+
+    if not value and raw_query:
+        params = parse_qs(raw_query)
+        for query_key in _CREDENTIAL_QUERY_KEYS:
+            candidate = (params.get(query_key) or [""])[0].strip()
+            if candidate:
+                value = candidate
+                break
+
+    if not value or _is_rotating_oauth_token(value):
+        return None
+    return hashlib.blake2s(
+        value.encode("utf-8", errors="replace"), digest_size=4, key=_CREDENTIAL_SALT
+    ).hexdigest()
 
 # Path segments that are standard API roots, NOT custom provider lane names
 _NON_LANE_FIRST_SEGMENTS: Set[str] = {
@@ -379,6 +446,7 @@ def detect_and_profile_request(
         wire_format=wire_format,
         dynamic_upstream_url=dynamic_upstream_url,
         is_websocket=is_websocket,
+        credential=credential_fingerprint(headers, raw_query),
     )
 
 

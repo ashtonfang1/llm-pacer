@@ -12,6 +12,7 @@ import logging
 import os
 import socket
 import socketserver
+import tempfile
 import threading
 import time
 import unittest
@@ -24,6 +25,7 @@ from llm_pacer.config import PacerConfig, ProviderLimits
 from llm_pacer.limiter import ProviderLane
 from llm_pacer.providers import (
     StreamUsageTracker,
+    credential_fingerprint,
     detect_and_profile_request,
     join_upstream_path,
 )
@@ -67,6 +69,9 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
     fail_first_429_count = 0
     fail_first_statuses: list[int] = []
     recorded_paths: list[str] = []
+    recorded_headers: list[dict[str, str]] = []
+    force_status: int | None = None
+    force_body: bytes = b""
 
     def log_message(self, format: str, *args) -> None:
         pass
@@ -98,6 +103,23 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
         _MockUpstreamHandler.recorded_paths.append(self.path)
         length = int(self.headers.get("Content-Length", "0"))
         raw_body = self.rfile.read(length) if length else b""
+        _MockUpstreamHandler.recorded_headers.append(
+            {k.lower(): v for k, v in self.headers.items()}
+        )
+
+        if _MockUpstreamHandler.force_status is not None:
+            status = _MockUpstreamHandler.force_status
+            err = _MockUpstreamHandler.force_body or json.dumps(
+                {"error": {"message": "forced upstream error", "code": status}}
+            ).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            if status == 401:
+                self.send_header("WWW-Authenticate", 'Bearer realm="test"')
+            self.send_header("Content-Length", str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
 
         if _MockUpstreamHandler.fail_first_statuses:
             status = _MockUpstreamHandler.fail_first_statuses.pop(0)
@@ -318,6 +340,39 @@ class TestRoutingAndPathNormalization(unittest.TestCase):
             rendered = render_cli_snippet(cli_target, 8787)
             self.assertIn("127.0.0.1:8787", rendered)
 
+    def test_credential_fingerprint_forms(self) -> None:
+        fp = credential_fingerprint
+        self.assertEqual(len(fp({"Authorization": "Bearer sk-a"}) or ""), 8)
+        self.assertEqual(fp({"Authorization": "Bearer sk-a"}), fp({"authorization": "bearer sk-a"}))
+        # The same key in a different header is the same credential.
+        self.assertEqual(fp({"Authorization": "Bearer sk-a"}), fp({"X-Api-Key": "sk-a"}))
+        self.assertNotEqual(fp({"Authorization": "Bearer sk-a"}), fp({"Authorization": "Bearer sk-b"}))
+        # Authorization wins when several credentials are present.
+        self.assertEqual(
+            fp({"Authorization": "Bearer sk-a", "x-api-key": "sk-b"}),
+            fp({"Authorization": "Bearer sk-a"}),
+        )
+        self.assertEqual(fp({}, "alt=sse&key=AIza-query"), fp({"x-goog-api-key": "AIza-query"}))
+        # Short-lived session tokens stay on the shared provider lane.
+        self.assertIsNone(fp({"Authorization": "Bearer ya29.google-oauth"}))
+        self.assertIsNone(fp({"Authorization": "Bearer sk-ant-oat01-claude-oauth"}))
+        self.assertIsNone(fp({"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"}))
+        self.assertIsNone(fp({}))
+        self.assertNotIn("sk-a", fp({"Authorization": "Bearer sk-a"}) or "")
+
+    def test_lane_by_key_config_sources(self) -> None:
+        with patch.dict(os.environ, {"PACER_LANE_BY_KEY": "0"}, clear=False):
+            self.assertFalse(PacerConfig.default().lane_by_key)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pacer.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"lane_by_key": "false"}, handle)
+            self.assertFalse(PacerConfig.from_file(path).lane_by_key)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"lane_by_key": True}, handle)
+            self.assertTrue(PacerConfig.from_file(path).lane_by_key)
+
     def test_stream_usage_tracker(self) -> None:
         tracker = StreamUsageTracker("anthropic")
         tracker.feed(b'data: {"type":"message_start","message":{"usage":{"input_tokens":30,"output_tokens":2}}}\n\n')
@@ -330,6 +385,9 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         _MockUpstreamHandler.fail_first_429_count = 0
         _MockUpstreamHandler.fail_first_statuses = []
         _MockUpstreamHandler.recorded_paths.clear()
+        _MockUpstreamHandler.recorded_headers.clear()
+        _MockUpstreamHandler.force_status = None
+        _MockUpstreamHandler.force_body = b""
         self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
         self.upstream_port = self.upstream.server_address[1]
         self.upstream_thread = threading.Thread(target=self.upstream.serve_forever, daemon=True)
@@ -739,6 +797,9 @@ class TestStreamingAndDisconnect(unittest.IsolatedAsyncioTestCase):
         _MockUpstreamHandler.fail_first_429_count = 0
         _MockUpstreamHandler.fail_first_statuses = []
         _MockUpstreamHandler.recorded_paths.clear()
+        _MockUpstreamHandler.recorded_headers.clear()
+        _MockUpstreamHandler.force_status = None
+        _MockUpstreamHandler.force_body = b""
         self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
         self.upstream_port = self.upstream.server_address[1]
         threading.Thread(target=self.upstream.serve_forever, daemon=True).start()
@@ -894,6 +955,250 @@ class TestLaneResolution(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(limits.upstream_base_url, "https://api.openai.com")
         finally:
             await proxy.close()
+
+
+class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
+    """A key manager may rotate several static keys; each one owns its own quota."""
+
+    async def asyncSetUp(self) -> None:
+        _MockUpstreamHandler.fail_first_429_count = 0
+        _MockUpstreamHandler.fail_first_statuses = []
+        _MockUpstreamHandler.recorded_paths.clear()
+        _MockUpstreamHandler.recorded_headers.clear()
+        _MockUpstreamHandler.force_status = None
+        _MockUpstreamHandler.force_body = b""
+        self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
+        self.upstream_port = self.upstream.server_address[1]
+        threading.Thread(target=self.upstream.serve_forever, daemon=True).start()
+        base_url = f"http://127.0.0.1:{self.upstream_port}"
+        self.cfg = PacerConfig(
+            host="127.0.0.1",
+            port=0,
+            max_queue_wait_sec=10.0,
+            providers={
+                "openai": ProviderLimits(
+                    upstream_base_url=base_url, rpm=100, tpm=500_000, rpd=5_000, concurrency=1
+                ),
+                "gemini": ProviderLimits(
+                    upstream_base_url=base_url,
+                    rpm=100,
+                    tpm=500_000,
+                    rpd=5_000,
+                    concurrency=1,
+                    wire_format="gemini",
+                ),
+            },
+        )
+        self.proxy = PacerProxyServer(self.cfg)
+        await self.proxy.start()
+        self.proxy_url = f"http://127.0.0.1:{self.proxy.bound_port}"
+
+    async def asyncTearDown(self) -> None:
+        await self.proxy.close()
+        self.upstream.shutdown()
+        self.upstream.server_close()
+
+    def _profile(self, key: str, path: str = "/v1/chat/completions") -> object:
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        return detect_and_profile_request("POST", path, headers, b'{"model":"gpt-4o"}')
+
+    def _post(self, key_header: str, key: str, query: str = "") -> dict:
+        req = urllib.request.Request(
+            f"{self.proxy_url}/chat/completions{query}",
+            data=b'{"model":"gpt-5"}',
+            headers={"Content-Type": "application/json", key_header: key},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    async def test_second_key_gets_its_own_slot(self) -> None:
+        alpha_fp = credential_fingerprint({"Authorization": "Bearer sk-alpha"})
+        beta_fp = credential_fingerprint({"Authorization": "Bearer sk-beta"})
+        alpha_elapsed: list[float] = []
+
+        def run_alpha() -> None:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/chat/completions?slow=1",
+                data=b'{"model":"gpt-5","stream":true}',
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer sk-alpha",
+                },
+                method="POST",
+            )
+            started = time.monotonic()
+            with urllib.request.urlopen(req, timeout=10.0) as resp:
+                resp.read()
+            alpha_elapsed.append(time.monotonic() - started)
+
+        alpha_task = asyncio.create_task(asyncio.to_thread(run_alpha))
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if self.proxy.lanes["openai"].snapshot()["in_flight"] == 1:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual(self.proxy.lanes["openai"].snapshot()["in_flight"], 1)
+
+        beta_started = time.monotonic()
+        beta = await asyncio.to_thread(self._post, "x-api-key", "sk-beta")
+        beta_elapsed = time.monotonic() - beta_started
+        await alpha_task
+
+        self.assertEqual(beta["choices"][0]["message"]["content"], "Hi OpenAI")
+        self.assertLess(
+            beta_elapsed,
+            1.2,
+            "a second key must not wait behind the first key's in-flight request",
+        )
+        self.assertGreater(alpha_elapsed[0], 1.0)
+        self.assertEqual(self.proxy.lanes["openai"].credential, alpha_fp)
+        self.assertIn(f"openai#{beta_fp}", self.proxy.lanes)
+        self.assertEqual(self.proxy.lanes[f"openai#{beta_fp}"].credential, beta_fp)
+        self.assertEqual(self.proxy.lanes[f"openai#{beta_fp}"].snapshot()["tpm_used"], 15)
+
+    async def test_429_cooldown_does_not_cross_keys(self) -> None:
+        alpha_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+        beta_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.assertIsNot(alpha_lane, beta_lane)
+
+        await alpha_lane.report_upstream_429(30.0)
+        self.assertGreater(alpha_lane.snapshot()["cooldown_remaining_sec"], 25)
+        self.assertEqual(beta_lane.snapshot()["cooldown_remaining_sec"], 0)
+
+        started = time.monotonic()
+        payload = await asyncio.to_thread(self._post, "x-api-key", "sk-beta")
+        self.assertEqual(payload["choices"][0]["message"]["content"], "Hi OpenAI")
+        self.assertLess(time.monotonic() - started, 1.0)
+
+    async def test_keys_and_query_keys_are_forwarded_verbatim(self) -> None:
+        await asyncio.to_thread(self._post, "Authorization", "Bearer sk-live-alpha")
+        self.assertEqual(
+            _MockUpstreamHandler.recorded_headers[-1].get("authorization"),
+            "Bearer sk-live-alpha",
+        )
+
+        await asyncio.to_thread(self._post, "x-api-key", "sk-live-beta")
+        self.assertEqual(
+            _MockUpstreamHandler.recorded_headers[-1].get("x-api-key"), "sk-live-beta"
+        )
+
+        def stream_gemini(key: str) -> None:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent"
+                f"?alt=sse&key={key}",
+                data=b'{"contents":[{"parts":[{"text":"hi"}]}]}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                resp.read()
+
+        await asyncio.to_thread(stream_gemini, "AIza-alpha")
+        await asyncio.to_thread(stream_gemini, "AIza-beta")
+        self.assertEqual(
+            self.proxy.lanes["gemini"].credential,
+            credential_fingerprint({}, "alt=sse&key=AIza-alpha"),
+        )
+        self.assertIn(
+            f"gemini#{credential_fingerprint({}, 'alt=sse&key=AIza-beta')}", self.proxy.lanes
+        )
+        self.assertTrue(
+            any("key=AIza-beta" in path for path in _MockUpstreamHandler.recorded_paths)
+        )
+
+        status = await asyncio.to_thread(self._get_status)
+        self.assertNotIn("AIza-beta", status)
+        self.assertNotIn("sk-live-beta", status)
+
+    def _get_status(self) -> str:
+        with urllib.request.urlopen(f"{self.proxy_url}/_pacer/status", timeout=5.0) as resp:
+            return resp.read().decode("utf-8")
+
+    async def test_keyed_lanes_work_for_a_custom_gateway(self) -> None:
+        def call(key: str) -> dict:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/v1/chat/completions",
+                data=b'{"model":"gpt-5"}',
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {key}",
+                    "X-Pacer-Upstream": f"http://127.0.0.1:{self.upstream_port}/v1",
+                    "X-Pacer-Lane": "keyring",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        await asyncio.to_thread(call, "gw-alpha")
+        await asyncio.to_thread(call, "gw-beta")
+        alpha_fp = credential_fingerprint({"Authorization": "Bearer gw-alpha"})
+        beta_fp = credential_fingerprint({"Authorization": "Bearer gw-beta"})
+        self.assertIn("keyring", self.proxy.lanes)
+        self.assertEqual(self.proxy.lanes["keyring"].credential, alpha_fp)
+        self.assertIn(f"keyring#{beta_fp}", self.proxy.lanes)
+        self.assertEqual(_MockUpstreamHandler.recorded_headers[-1].get("authorization"), "Bearer gw-beta")
+
+    async def test_rotating_oauth_tokens_share_the_provider_lane(self) -> None:
+        lanes = []
+        for token in (
+            "ya29.first",
+            "ya29.second",
+            "sk-ant-oat01-token",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig",
+        ):
+            lane, _ = await self.proxy._resolve_lane_and_limits(self._profile(token))
+            lanes.append(lane)
+        self.assertTrue(all(lane is lanes[0] for lane in lanes))
+        self.assertEqual(lanes[0].name, "openai")
+        self.assertIsNone(lanes[0].credential)
+
+    async def test_keyless_request_stays_on_the_provider_lane(self) -> None:
+        lane, _ = await self.proxy._resolve_lane_and_limits(self._profile(""))
+        self.assertEqual(lane.name, "openai")
+        self.assertIsNone(lane.credential)
+
+    async def test_lane_by_key_can_be_disabled(self) -> None:
+        self.cfg.lane_by_key = False
+        alpha_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+        beta_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.assertIs(alpha_lane, beta_lane)
+        self.assertFalse([name for name in self.proxy.lanes if "#" in name])
+
+    async def test_lane_cap_falls_back_instead_of_erroring(self) -> None:
+        with patch("llm_pacer.proxy.MAX_DYNAMIC_LANES", len(self.proxy.lanes)):
+            alpha_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+            beta_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.assertIs(alpha_lane, beta_lane)
+
+    async def test_auth_error_passes_through_without_retry_or_cooldown(self) -> None:
+        _MockUpstreamHandler.force_status = 401
+        _MockUpstreamHandler.force_body = b'{"error":{"message":"invalid key"}}'
+
+        def call() -> tuple[int, bytes, dict]:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/chat/completions",
+                data=b'{"model":"gpt-5"}',
+                headers={"Content-Type": "application/json", "Authorization": "Bearer revoked"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(req, timeout=5.0)
+                return 200, b"", {}
+            except urllib.error.HTTPError as exc:
+                return exc.code, exc.read(), dict(exc.headers)
+
+        code, body, headers = await asyncio.to_thread(call)
+        self.assertEqual(code, 401)
+        self.assertEqual(body, b'{"error":{"message":"invalid key"}}')
+        self.assertIn("www-authenticate", {k.lower() for k in headers})
+        self.assertEqual(len(_MockUpstreamHandler.recorded_paths), 1, "401 must not be retried")
+        self.assertEqual(
+            self.proxy.lanes["openai"].snapshot()["cooldown_remaining_sec"],
+            0,
+            "an auth failure must not bench the lane",
+        )
 
 
 class TestDemoCommand(unittest.TestCase):

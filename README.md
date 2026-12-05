@@ -49,6 +49,7 @@ The usual fixes are worse than the crash:
 | **429 cooldown, same model** | Upstream `429`/`503`/`529` pauses the whole lane using `Retry-After`, `retry-after-ms`, `x-ratelimit-reset-*` or Gemini's `retryDelay`, then replays the identical request. |
 | **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades are forwarded with bodies untouched. Transport headers are rebuilt (hop-by-hop headers dropped, `Accept-Encoding: identity` so token usage stays inspectable), never the payload. |
 | **Isolated lanes** | Every provider gets its own queue and its own windows, so Groq traffic can never starve your Gemini quota. Named lanes are unlimited; dynamically discovered hosts are capped at 256 to bound memory. |
+| **A lane per key** | One key or a whole key ring: each additional static API key on a provider gets its own FIFO, windows and `429` cooldown, so a key manager can use every key's quota and one key cannot stall the others. Keys are forwarded untouched, never stored, and shown in `/status` only as a short fingerprint. |
 
 ## Try it in 10 seconds (no API key)
 
@@ -141,6 +142,47 @@ https://api.groq.com/openai/v1 + /v1/chat/completions -> /openai/v1/chat/complet
 https://open.bigmodel.cn/api/paas/v4 + /chat/completions -> /api/paas/v4/chat/completions
 ```
 
+## Keys, key managers and aggregators
+
+llm-pacer never reads, validates, stores or rewrites your credentials. `Authorization`
+(Bearer, Token, Key and custom schemes such as Basic), `x-api-key`, `x-goog-api-key`,
+`api-key` and Gemini's `?key=` parameter are forwarded upstream exactly as received, so
+a CLI whose key comes from a key manager works unchanged. A request with no credential
+is never rejected; it uses the provider lane.
+
+**One key or a key ring.** The first static key a provider sees owns that provider
+lane, so a normal single-key setup has exactly the queues, names and metrics it always
+had. Every additional key gets a sibling lane with the same limits — its own FIFO,
+RPM/TPM/RPD windows and `429` cooldown. That is what a rotating key pool needs: each
+key spends its own quota, and a `429` on one key cannot bench traffic on another. The
+`/status` payload shows a short, salted fingerprint per keyed lane, never the key
+itself, and fingerprints cannot be correlated across runs.
+
+Rotating OAuth tokens (`ya29.*`, `sk-ant-oat*`, and JWT-shaped session tokens) stay on
+the provider lane: they map to one account quota, and handing out a fresh window on
+every refresh would defeat the pacer.
+
+Set `lane_by_key` to `false` (`PACER_LANE_BY_KEY=0` or `--no-lane-by-key`) when several
+keys belong to one org-wide quota and should share a single window.
+
+**Pointing at a gateway.** If an app in front of your providers (LiteLLM, a key
+manager, a local router) exposes one OpenAI-compatible endpoint, give that app a lane
+and keep using its key:
+
+```bash
+python3 -m llm_pacer serve --upstream keyring=http://127.0.0.1:4000/v1
+export OPENAI_BASE_URL="http://127.0.0.1:8787/keyring/v1"
+```
+
+llm-pacer paces the burst and forwards the app's `Authorization` header untouched; the
+app keeps ownership of the provider keys. When that app is instead the one sending
+requests through llm-pacer with different provider keys, each key gets the isolated
+lane described above.
+
+**Not visible under `HTTPS_PROXY`.** A `CONNECT` tunnel is encrypted end to end, so
+per-key lanes need base-URL routing (or `X-Pacer-Lane`); in tunnel mode pacing is per
+host and concurrency only.
+
 ## Configure limits
 
 Limits are yours to set. The queue dispatches at `rpm × safety_margin` and
@@ -154,6 +196,7 @@ guesses about your plan.
 // pacer.config.json
 {
   "port": 8787,
+  "lane_by_key": true,
   "heartbeat_interval_sec": 8.0,
   "max_upstream_retries": 2,
   "default_provider_limits": { "rpm": 30, "tpm": 100000, "rpd": 10000, "concurrency": 3 },
@@ -177,6 +220,7 @@ python3 -m llm_pacer serve --config pacer.config.json \
 # or entirely from the environment
 export PACER_GROQ_RPM=25
 export PACER_MY_LANE_UPSTREAM=https://api.example.com/v1
+export PACER_LANE_BY_KEY=0   # opt out: one shared window per provider
 ```
 
 ## Watch the queue
@@ -209,8 +253,10 @@ CLI / SDK ──▶ detect lane + wire format ──▶ per-provider FIFO queue
 - **Reservation, then reconciliation**: a request reserves an estimated token budget,
   and the actual `usage` from the response replaces it, so the TPM window converges on
   reality instead of drifting.
-- **Cooldowns are lane-wide**: one upstream `429` benches the provider for everyone, so
-  a second CLI on the same key cannot hammer the wall behind your back.
+- **Cooldowns are lane-wide**: one upstream `429` benches that lane for everyone on
+  it — the provider when keys share a lane, or just the one key when they do not — so
+  a second CLI on the same key cannot hammer the wall behind your back, and a second
+  key is not punished for the first key's limit.
 
 ## Measured, not asserted
 
@@ -223,6 +269,10 @@ The claims above are pinned by tests that fail when the behaviour regresses:
   of waiting for the upstream to finish.
 - **Abandoned requests** — a client that hangs up while still queued is never dispatched
   upstream, and its concurrency slot is returned rather than leaked.
+- **Key isolation** — two keys on one provider hold independent concurrency slots and
+  cooldowns, and a `401` from a revoked key is passed through without a retry or a lane
+  cooldown. Credentials reach the upstream byte for byte; the status payload never
+  contains one.
 
 ## Design rules (non-negotiable)
 
@@ -236,8 +286,9 @@ The claims above are pinned by tests that fail when the behaviour regresses:
 
 `llm-pacer` is a pacer, not a gateway. It does not route between models, manage
 virtual keys, log prompts, or give you a dashboard — LiteLLM or Portkey are better
-fits for that. It does one thing: keep bursty single-model traffic inside a quota you
-already have.
+fits for that. Your keys stay in your client and are forwarded untouched; llm-pacer
+only counts them. It does one thing: keep bursty single-model traffic inside a quota
+you already have.
 
 One caveat: a client that sends a request and then shuts down its write half is
 indistinguishable from one that hung up, so if it is still queued it gets a `499`

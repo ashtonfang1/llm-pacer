@@ -74,6 +74,7 @@ class PacerProxyServer:
         self._lane_lock = asyncio.Lock()
         self._server: Optional[asyncio.AbstractServer] = None
         self._conn_tasks: set[asyncio.Task] = set()
+        self._lane_cap_warned = False
         # Each streamed response pins one worker thread for its whole life. The asyncio
         # default pool (min(32, cpu+4)) silently stalls streams past that count on small
         # machines, and lanes can be created lazily, so size from the queue bound
@@ -160,7 +161,7 @@ class PacerProxyServer:
                 return name
         return None
 
-    async def _resolve_lane_and_limits(
+    async def _resolve_base_lane_and_limits(
         self, profile: RequestProfile
     ) -> Tuple[ProviderLane, ProviderLimits]:
         """Resolve an existing lane, lazy-load a built-in preset, or spin up a dynamic host lane."""
@@ -232,6 +233,46 @@ class PacerProxyServer:
             fallback.ensure_started()
             return fallback, self.config.providers["openai"]
 
+    async def _resolve_lane_and_limits(
+        self, profile: RequestProfile
+    ) -> Tuple[ProviderLane, ProviderLimits]:
+        """Resolve the provider lane, then split off one lane per distinct static key.
+
+        The first key a provider sees keeps the provider lane, so a single-key setup
+        has exactly the queues, names and metrics it had before. Every additional key
+        gets a sibling lane with the same limits: its own FIFO, RPM/TPM/RPD windows and
+        429 cooldown, which is what a key manager or a rotating key pool needs. A
+        provider 429 for one key must never bench traffic on a different key.
+        """
+        lane, limits = await self._resolve_base_lane_and_limits(profile)
+        fingerprint = profile.credential
+        if not self.config.lane_by_key or not fingerprint:
+            return lane, limits
+
+        async with self._lane_lock:
+            if lane.credential is None:
+                lane.credential = fingerprint
+                return lane, limits
+            if lane.credential == fingerprint:
+                return lane, limits
+
+            lane_name = f"{lane.name}#{fingerprint}"
+            keyed = self.lanes.get(lane_name)
+            if keyed is None:
+                if len(self.lanes) >= MAX_DYNAMIC_LANES:
+                    if not self._lane_cap_warned:
+                        self._lane_cap_warned = True
+                        logger.warning(
+                            "Key-lane cap (%d) reached; further keys share provider lanes.",
+                            MAX_DYNAMIC_LANES,
+                        )
+                    return lane, limits
+                keyed = self._new_lane(lane.name, limits)
+                keyed.credential = fingerprint
+                self.lanes[lane_name] = keyed
+            keyed.ensure_started()
+            return keyed, limits
+
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -282,10 +323,11 @@ class PacerProxyServer:
                     {
                         "version": __version__,
                         "uptime_sec": round(time.time() - self.started_at, 1),
+                        "lane_by_key": self.config.lane_by_key,
                         "lanes": {
-                            name: {
+                            name:                             {
                                 **lane.snapshot(),
-                                "upstream_base_url": self.config.providers[name].upstream_base_url,
+                                "upstream_base_url": lane.limits.upstream_base_url,
                             }
                             for name, lane in self.lanes.items()
                         },

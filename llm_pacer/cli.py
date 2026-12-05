@@ -70,6 +70,15 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="LANE=URL",
         help="Register or override upstream URL for a custom lane (e.g. --upstream vllm=http://127.0.0.1:8000/v1)",
     )
+    serve_p.add_argument(
+        "--lane-by-key",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Give each distinct API key its own queue, windows and 429 cooldown "
+            "(default: on; use --no-lane-by-key to share one lane per provider)"
+        ),
+    )
     serve_p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
 
     # demo
@@ -269,6 +278,7 @@ async def _run_server(cfg: PacerConfig) -> None:
     print(
         f"llm-pacer v{__version__} running at http://{cfg.host}:{server.bound_port}\n"
         f"  Active lanes : {lanes_str} (+ lazy presets & dynamic /https://... routing)\n"
+        f"  Key lanes    : {'one per API key' if cfg.lane_by_key else 'shared per provider'}\n"
         f"  Live metrics : http://{cfg.host}:{server.bound_port}/_pacer/status\n"
         f"  CLI configs  : llm-pacer env --port {server.bound_port}",
         flush=True,
@@ -320,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.host = args.host
     if args.port:
         cfg.port = args.port
+    if args.lane_by_key is not None:
+        cfg.lane_by_key = args.lane_by_key
     if args.gemini_rpm:
         cfg.providers["gemini"].rpm = args.gemini_rpm
     if args.gemini_tpm:

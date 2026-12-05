@@ -143,6 +143,10 @@ class PacerConfig:
     upstream_timeout_sec: float = 180.0
     allow_dynamic_upstreams: bool = True
     allow_connect_tunnel: bool = True
+    # Give each distinct static API key its own lane. The first key a provider sees
+    # keeps the provider lane, so single-key setups are unchanged; additional keys
+    # get isolated windows and cooldowns instead of inheriting the first key's 429.
+    lane_by_key: bool = True
     default_provider_limits: ProviderLimits = field(
         default_factory=lambda: ProviderLimits(
             upstream_base_url="",
@@ -270,6 +274,7 @@ class PacerConfig:
             upstream_timeout_sec=float(os.getenv("PACER_UPSTREAM_TIMEOUT_SEC", "180.0")),
             allow_dynamic_upstreams=_parse_bool(os.getenv("PACER_ALLOW_DYNAMIC_UPSTREAMS", "true"), True),
             allow_connect_tunnel=_parse_bool(os.getenv("PACER_ALLOW_CONNECT_TUNNEL", "true"), True),
+            lane_by_key=_parse_bool(os.getenv("PACER_LANE_BY_KEY", "true"), True),
         )
 
     @classmethod
@@ -287,9 +292,13 @@ class PacerConfig:
             "upstream_timeout_sec",
             "allow_dynamic_upstreams",
             "allow_connect_tunnel",
+            "lane_by_key",
         ):
             if key in raw:
-                setattr(cfg, key, raw[key])
+                value = raw[key]
+                if key in ("allow_dynamic_upstreams", "allow_connect_tunnel", "lane_by_key"):
+                    value = _parse_bool(value, True) if isinstance(value, str) else bool(value)
+                setattr(cfg, key, value)
 
         if "default_provider_limits" in raw and isinstance(raw["default_provider_limits"], dict):
             for dkey, dval in raw["default_provider_limits"].items():
