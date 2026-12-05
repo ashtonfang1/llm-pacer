@@ -11,6 +11,9 @@ launch material.
 
 **(a), (c) and (d) have `gh` one-liners; (b) and pinning are web-only.**
 
+If `gh` is new to you, run `gh auth login` once, and use the web paths below if you
+would rather not install it at all.
+
 ### a) Description and topics — 30 seconds
 
 The description is the line under the repo name; topics are what GitHub search and
@@ -72,8 +75,8 @@ thread: questions get somewhere to go that is not the issue tracker.
 ### e) Check that a–d took effect
 
 ```bash
-gh api repos/ashtonfang1/llm-pacer --jq '{description, topics, has_discussions}'
-gh release view v0.2.0
+gh api repos/ashtonfang1/llm-pacer --jq '{description, topics, has_discussions}'  # after a and d
+gh release view v0.2.0                                                             # after c
 ```
 
 ---
@@ -102,9 +105,9 @@ request.
 llm-pacer is a localhost HTTP proxy: it queues requests FIFO per provider, keeps
 the SSE connection warm with heartbeat comments while they wait, and when the
 provider does push back it pauses that whole lane for the duration the provider
-asked for — Retry-After, retry-after-ms, x-ratelimit-reset-*, or Gemini's
-retryDelay, capped at 120 s and jittered — then replays the same request instead
-of retrying into the same wall.
+asked for — Retry-After, retry-after-ms, Gemini's retryDelay, or the reset headers
+(that last one capped at 120 s), all jittered — then replays the same request
+instead of retrying into the same wall.
 It never routes to a different model, never rewrites the payload, and has zero
 third-party dependencies (it is stdlib + asyncio, so `git clone` is the install).
 
@@ -113,6 +116,9 @@ the queue work in ten seconds without an API key.
 
 Happy to answer anything about the pacing logic, SSE relay or the shutdown path.
 ```
+
+Edit the first sentence to match what you actually run — that is the one detail a
+Hacker News thread will check first.
 
 ### X / Bluesky
 
@@ -142,8 +148,8 @@ everything fails with 429, usually at the worst moment.
 llm-pacer sits on localhost and does one thing: per-provider FIFO queue + pacing
 inside a limit you set, with SSE heartbeats so the client does not time out while
 it waits. When the provider pushes back anyway, it parks that lane for the duration
-it asked for (Retry-After or the reset headers, capped at 120 s and jittered) and
-replays the same request, instead of hammering retries.
+it asked for (Retry-After or the reset headers — the latter capped at 120 s — all
+jittered) and replays the same request, instead of hammering retries.
 
 What it deliberately does not do: route between models, rewrite payloads, log
 prompts, or add a dashboard.
