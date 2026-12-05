@@ -2,7 +2,7 @@
 
 Everything in the repository is done: code, tests, README, demo GIF, CI, release
 workflow. The repository settings that a `git push` cannot carry are set too. Two
-steps still need your browser; the launch posts are below.
+setup steps still need your browser, and the launch posts need you too.
 
 ---
 
@@ -14,10 +14,9 @@ steps still need your browser; the launch posts are below.
 - **12 topics** — `rate-limiting`, `rate-limiter`, `llm`, `ai-agents`, `claude-code`,
   `codex`, `gemini-cli`, `openai`, `anthropic`, `proxy`, `python`, `developer-tools`.
   These are what GitHub search and the topic pages index.
-- **`v0.2.0` tag** at `edf25c4`, with a published release carrying the sdist and wheel.
-  A tag created through the API does not fire the `push` event, so `release.yml` did
-  not run for it; the assets were built from the tag by
-  [`release-assets.yml`](workflows/release-assets.yml) instead.
+- **`v0.2.0` tag** at `edf25c4`. The tag push ran the
+  [`Release`](workflows/release.yml) workflow — tests, build, publish — so the
+  release page carries the sdist and the wheel, both built from the tagged commit.
 - **Discussions** on with GitHub's default categories, and
   [Discussion #1](https://github.com/ashtonfang1/llm-pacer/discussions/1) ("Start here:
   what are you pacing?") already posted in General, so the tab is not empty on day
@@ -48,9 +47,9 @@ profile visit.
 Changing a setting or cutting a release is covered once, in
 [`.github/RELEASING.md`](RELEASING.md), so there is a single copy to keep correct.
 In short: push a `v*` tag and `release.yml` tests, builds and publishes with
-generated notes; if the tag or release is made through the API or the web instead,
-run `gh workflow run release-assets.yml -f tag=v<version>` afterwards to attach the
-files. Every `gh` one-liner here assumes `gh auth login` has been run once.
+generated notes; if that run fails, fix it and re-run the job, which rebuilds and
+replaces the attached files. Every `gh` one-liner here assumes `gh auth login` has
+been run once.
 
 ---
 
@@ -138,7 +137,7 @@ Feedback welcome — especially if your CLI sends something it does not pace wel
 ## 3. First-hour checklist
 
 - [x] Description + topics set
-- [x] `v0.2.0` tag pushed, release published with artifacts attached
+- [x] `v0.2.0` tagged, release published with both artifacts
 - [x] Discussions on
 - [x] Discussion #1 seeded
 - [x] Starred from your own account

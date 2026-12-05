@@ -15,10 +15,13 @@ tree, so a fresh clone does not carry them. If `gh` is not authenticated yet, ru
 gh repo edit ashtonfang1/llm-pacer \
   --description "Zero-dependency local rate-limit proxy for AI CLIs (Claude Code, Codex, Gemini CLI): strict FIFO queue, SSE keep-alives, no 429 storms." \
   --add-topic rate-limiting,rate-limiter,llm,ai-agents,claude-code,codex,gemini-cli,openai,anthropic,proxy,python,developer-tools \
-  --enable-discussions
+  --enable-discussions \
+  --enable-wiki=false \
+  --enable-projects=false \
+  --delete-branch-on-merge
 ```
 
-Wiki and Projects are toggled under **Settings → Features**, not by `gh repo edit`.
+`--<flag>=false` is how `gh repo edit` turns a feature off.
 
 Still web-only (no API): **Settings → General → Social preview** and upload
 `assets/social-preview.png`, and pinning the repository on the profile page.
@@ -35,21 +38,19 @@ git push origin "v$VERSION"                 # triggers .github/workflows/release
 Check that the workflow turned green and that the release page lists
 `llm_pacer-<version>.tar.gz` and `llm_pacer-<version>-py3-none-any.whl`.
 
-### Attaching assets to a release that already exists
+### If the release job fails or the assets are wrong
 
-A tag or release created through the API or the web does **not** fire the `push`
-event, so `release.yml` never runs. [`Release assets`](workflows/release-assets.yml)
-rebuilds the artifacts from the tagged source and attaches them, which is also the
-repair path if an upload half-failed:
+The workflow builds from the pushed tag, so re-running the job rebuilds the same
+files and replaces any asset already on the release:
 
 ```bash
-gh workflow run release-assets.yml -f tag=v0.2.0
-gh run list --workflow release-assets.yml --limit 1
-gh release view v0.2.0 --json assets --jq '.assets[].name'
+gh run list --workflow release.yml --limit 1
+gh run rerun <run-id>
+gh release view "v$VERSION" --json assets --jq '.assets[].name'
 ```
 
-It checks out the tag rather than the default branch, so the files always match the
-released commit even when `main` has moved on.
+Cut a new tag (for example `v0.2.1`) rather than moving a published tag: the tagged
+commit is what the assets were built from.
 
 ## PyPI (optional, one-time setup required)
 
