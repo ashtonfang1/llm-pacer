@@ -65,9 +65,6 @@
   var beatTimer = null;
   var timeouts = [];
 
-  queueEl.setAttribute("data-empty", "idle — nothing queued");
-  flightEl.setAttribute("data-empty", "waiting for traffic");
-
   /* Every delayed callback is owned here, so Reset can never leave a stale
      `finish` from the previous run behind to stop the next one. */
   function later(fn, ms) {
@@ -108,7 +105,7 @@
     if (!running) return;
     stopAll();
     running = false;
-    runButton.disabled = false;
+    runButton.removeAttribute("aria-disabled");
     statusEl.textContent = "Burst finished: " + TOTAL + " of " + TOTAL +
       " admitted in arrival order, " + beats + " heartbeats sent, no upstream 429s.";
   }
@@ -138,24 +135,22 @@
   }
 
   function runBurst() {
+    if (running) return;
+
     stopAll();
-    running = false;
     resetQueue();
 
     if (reduced) {
-      /* no timers, but an honest final state: six rows plainly marked admitted */
-      for (var n = 1; n <= TOTAL; n += 1) {
-        flightEl.appendChild(makeChip(n, "200 OK", true));
-      }
+      /* Not an animation and not invented telemetry: the end state only. */
       admitted = TOTAL;
-      beats = 4;
+      beats = 0;
       paint();
-      statusEl.textContent = "All six requests admitted in arrival order.";
+      statusEl.textContent = "Reduced motion is on, so this is the final state: six requests admitted in arrival order, no heartbeat frames drawn.";
       return;
     }
 
     running = true;
-    runButton.disabled = true;
+    runButton.setAttribute("aria-disabled", "true");
 
     for (var i = 1; i <= TOTAL; i += 1) queueEl.appendChild(makeChip(i, "queued", false));
     statusEl.textContent = "Six requests queued.";
@@ -178,7 +173,7 @@
     stopAll();
     running = false;
     resetQueue();
-    runButton.disabled = false;
+    runButton.removeAttribute("aria-disabled");
     statusEl.textContent = "Simulator reset.";
   }
 
