@@ -1,4 +1,4 @@
-/* llm-pacer landing page behaviour: copy buttons, reveals, queue simulator. */
+/* llm-pacer landing page behaviour: copy buttons and the queue simulator. */
 (function () {
   "use strict";
 
@@ -41,8 +41,6 @@
 
   /* ---------- queue simulator ---------- */
 
-  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   var sim = document.getElementById("sim");
   if (!sim) return;
 
@@ -50,10 +48,10 @@
   var flightEl = document.getElementById("sim-flight");
   var admittedEl = document.getElementById("sim-admitted");
   var beatsEl = document.getElementById("sim-beats");
-  var errorsEl = document.getElementById("sim-429");
   var statusEl = document.getElementById("sim-status");
   var runButton = document.getElementById("sim-run");
   var resetButton = document.getElementById("sim-reset");
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   var TOTAL = 6;
   var ADMIT_MS = 850;
@@ -62,47 +60,64 @@
 
   var admitted = 0;
   var beats = 0;
+  var running = false;
   var admitTimer = null;
   var beatTimer = null;
-  var running = false;
+  var timeouts = [];
 
   queueEl.setAttribute("data-empty", "idle — nothing queued");
   flightEl.setAttribute("data-empty", "waiting for traffic");
 
-  function makeChip(index) {
-    var chip = document.createElement("div");
-    chip.className = "chip";
-    chip.appendChild(document.createTextNode("req " + index));
-    var meta = document.createElement("span");
-    meta.textContent = "queued";
-    chip.appendChild(meta);
-    return chip;
+  /* Every delayed callback is owned here, so Reset can never leave a stale
+     `finish` from the previous run behind to stop the next one. */
+  function later(fn, ms) {
+    timeouts.push(window.setTimeout(fn, ms));
   }
 
-  function stopTimers() {
+  function stopAll() {
     if (admitTimer) { window.clearInterval(admitTimer); admitTimer = null; }
     if (beatTimer) { window.clearInterval(beatTimer); beatTimer = null; }
+    timeouts.forEach(function (id) { window.clearTimeout(id); });
+    timeouts = [];
+  }
+
+  function makeChip(index, note, flying) {
+    var chip = document.createElement("div");
+    chip.className = flying ? "chip flying" : "chip";
+    chip.appendChild(document.createTextNode("req " + index));
+    var meta = document.createElement("span");
+    meta.textContent = note;
+    chip.appendChild(meta);
+    return chip;
   }
 
   function paint() {
     admittedEl.textContent = admitted + " / " + TOTAL;
     beatsEl.textContent = String(beats);
-    errorsEl.textContent = "0";
+  }
+
+  function resetQueue() {
+    queueEl.textContent = "";
+    flightEl.textContent = "";
+    admitted = 0;
+    beats = 0;
+    paint();
   }
 
   function finish() {
     if (!running) return;
-    stopTimers();
+    stopAll();
     running = false;
     runButton.disabled = false;
-    statusEl.textContent = "Burst finished: " + TOTAL + " of " + TOTAL + " admitted in arrival order, " + beats + " heartbeats sent, no upstream 429s.";
+    statusEl.textContent = "Burst finished: " + TOTAL + " of " + TOTAL +
+      " admitted in arrival order, " + beats + " heartbeats sent, no upstream 429s.";
   }
 
   function admitOne() {
     var head = queueEl.firstElementChild;
     if (!head) { finish(); return; }
 
-    /* the previous admission stays visible until this one replaces it, so the
+    /* keep the previous admission visible until this one replaces it, so the
        upstream column never looks idle while the counter moves */
     var previous = flightEl.firstElementChild;
     if (previous) previous.remove();
@@ -115,26 +130,23 @@
     admitted += 1;
     paint();
 
-    window.setTimeout(function () {
-      if (head.isConnected) head.lastElementChild.textContent = "200 OK";
+    later(function () {
+      if (head.isConnected) head.lastElementChild.textContent = "HTTP/1.1 200 OK";
     }, 380);
 
-    if (!queueEl.children.length) {
-      window.setTimeout(finish, FLIGHT_MS);
-    }
+    if (!queueEl.children.length) later(finish, FLIGHT_MS);
   }
 
   function runBurst() {
-    if (running) return;
-
-    stopTimers();
-    queueEl.textContent = "";
-    flightEl.textContent = "";
-    admitted = 0;
-    beats = 0;
-    paint();
+    stopAll();
+    running = false;
+    resetQueue();
 
     if (reduced) {
+      /* no timers, but an honest final state: six rows plainly marked admitted */
+      for (var n = 1; n <= TOTAL; n += 1) {
+        flightEl.appendChild(makeChip(n, "200 OK", true));
+      }
       admitted = TOTAL;
       beats = 4;
       paint();
@@ -145,9 +157,7 @@
     running = true;
     runButton.disabled = true;
 
-    for (var i = 1; i <= TOTAL; i += 1) {
-      queueEl.appendChild(makeChip(i));
-    }
+    for (var i = 1; i <= TOTAL; i += 1) queueEl.appendChild(makeChip(i, "queued", false));
     statusEl.textContent = "Six requests queued.";
     beats += TOTAL; /* the first heartbeat round reaches every waiting request */
     paint();
@@ -160,20 +170,14 @@
       }
     }, BEAT_MS);
 
-    window.setTimeout(function () { admitOne(); }, 320);
+    later(admitOne, 320);
     admitTimer = window.setInterval(admitOne, ADMIT_MS);
-    sim.dataset.running = "true";
   }
 
   function resetSim() {
-    stopTimers();
+    stopAll();
     running = false;
-    sim.dataset.running = "false";
-    queueEl.textContent = "";
-    flightEl.textContent = "";
-    admitted = 0;
-    beats = 0;
-    paint();
+    resetQueue();
     runButton.disabled = false;
     statusEl.textContent = "Simulator reset.";
   }

@@ -26,10 +26,21 @@ jobs:
           cp -r site/. _site/
           mkdir -p _site/assets
           cp assets/demo.gif assets/social-preview.png _site/assets/
-          # fail loudly instead of publishing a page with missing assets
+          # fail loudly instead of publishing a page with missing pieces
           test -f _site/index.html
+          test -f _site/404.html
+          test -f _site/styles.css
+          test -f _site/app.js
           test -f _site/assets/demo.gif
           test -f _site/assets/social-preview.png
+
+      - name: Fingerprint assets
+        run: |
+          CSS_HASH=$(sha256sum _site/styles.css | cut -c1-10)
+          JS_HASH=$(sha256sum _site/app.js | cut -c1-10)
+          for page in _site/index.html _site/404.html; do
+            sed -i "s|styles.css|styles.css?v=$CSS_HASH|g; s|app.js|app.js?v=$JS_HASH|g" "$page"
+          done
 
       - uses: actions/upload-pages-artifact@v3
         with:
