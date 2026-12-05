@@ -194,33 +194,39 @@ class ProviderLane:
                         raise
                     await on_heartbeat()
         except asyncio.TimeoutError as exc:
+            await self._drop_waiter(waiter, fut)
             async with self._lock:
-                if waiter in self._queue:
-                    self._queue.remove(waiter)
-                if not fut.done():
-                    fut.cancel()
                 self.total_timeouts += 1
             raise QueueTimeoutError(
                 f"Timed out after {self.max_queue_wait_sec:.1f}s waiting in '{self.name}' FIFO queue."
             ) from exc
-        except asyncio.CancelledError:
-            # The caller abandoned the request (client hung up, shutdown). Drop the
-            # waiter so the scheduler cannot admit a request nobody will read; if the
-            # slot was granted in the same tick, hand it back.
-            granted: Optional[ReservationLease] = None
-            async with self._lock:
-                if waiter in self._queue:
-                    self._queue.remove(waiter)
-                if fut.done() and not fut.cancelled():
-                    granted = fut.result()
-                elif not fut.done():
-                    fut.cancel()
-            if granted is not None:
-                try:
-                    await self.release(granted)
-                except Exception:
-                    pass
+        except BaseException:
+            # The caller went away (Ctrl-C, shutdown) or a keep-alive write failed.
+            # Never leave a phantom waiter or a granted lease behind: the scheduler
+            # would admit a request nobody awaits and permanently cost a slot.
+            await self._drop_waiter(waiter, fut)
             raise
+
+    async def _drop_waiter(self, waiter: "_Waiter", fut: "asyncio.Future") -> None:
+        """Dequeue a waiter and hand back a lease it was granted in the same tick."""
+        granted: Optional[ReservationLease] = None
+        async with self._lock:
+            try:
+                self._queue.remove(waiter)
+            except ValueError:
+                pass
+            if fut.done() and not fut.cancelled():
+                try:
+                    granted = fut.result()
+                except BaseException:
+                    granted = None
+            elif not fut.done():
+                fut.cancel()
+        if granted is not None:
+            try:
+                await self.release(granted)
+            except Exception:
+                pass
 
     async def _scheduler_loop(self) -> None:
         while True:

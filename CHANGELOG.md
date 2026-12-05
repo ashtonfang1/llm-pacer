@@ -53,6 +53,14 @@ First public release.
   waited in the queue was dispatched upstream as soon as a slot opened. The wait now
   watches the connection and abandons it, and `acquire()` cleans up its waiter on
   cancellation so no concurrency slot is left behind.
+- **A failed keep-alive write could wedge a lane forever.** Any exception from the
+  heartbeat other than a timeout left the waiter in the FIFO; the slot was later granted
+  to a task that no longer existed, so that lane never admitted another request. Every
+  exit path now dequeues the waiter and returns a granted lease.
+- **Half-closed clients got silence.** A client that shutdown its write half while queued
+  now receives `499 Client Closed Request` instead of an empty connection.
+- **Request bodies are capped.** Negative or non-numeric `Content-Length` headers are
+  `400`, bodies over 64 MiB are `413`, so a bogus length cannot park a handler.
 - **Malformed request framing answered with 502.** A non-numeric `Content-Length` or
   chunk size is now a 400 naming the offending header.
 - **Ctrl-C did not cancel in-flight streams.** Shutdown waited for every open SSE

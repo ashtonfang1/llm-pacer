@@ -572,6 +572,84 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(lane.snapshot()["in_flight"], 0)
 
+    async def test_failed_heartbeat_does_not_wedge_the_lane(self) -> None:
+        lane = ProviderLane(
+            name="heartbeat",
+            limits=ProviderLimits(
+                upstream_base_url="http://127.0.0.1:1",
+                rpm=60,
+                tpm=100000,
+                rpd=1000,
+                concurrency=1,
+            ),
+            max_queue_size=4,
+            max_queue_wait_sec=10.0,
+            heartbeat_interval_sec=0.05,
+        )
+        self.addAsyncCleanup(lane.shutdown)
+        blocker = await lane.acquire(estimated_tokens=10)
+
+        async def dead_heartbeat() -> None:
+            raise ConnectionResetError("client socket died")
+
+        with self.assertRaises(ConnectionResetError):
+            await lane.acquire(estimated_tokens=10, on_heartbeat=dead_heartbeat)
+
+        await lane.release(blocker)
+        await asyncio.sleep(0.2)
+        self.assertEqual(lane.snapshot()["queued"], 0)
+        self.assertEqual(lane.snapshot()["in_flight"], 0)
+        # A wedged lane would never admit again: this times out if the waiter leak returns.
+        lease = await asyncio.wait_for(lane.acquire(estimated_tokens=10), timeout=3.0)
+        await lane.release(lease)
+
+    async def test_half_closed_client_gets_a_499_while_queued(self) -> None:
+        lane = self.proxy.lanes["openai"]
+        blockers = [
+            await lane.acquire(estimated_tokens=10)
+            for _ in range(lane.limits.concurrency)
+        ]
+
+        def send_then_half_close() -> socket.socket:
+            sock = socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0)
+            body = b'{"model":"gpt-5"}'
+            sock.sendall(
+                b"POST /chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode("latin-1")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            sock.shutdown(socket.SHUT_WR)
+            return sock
+
+        sock = await asyncio.to_thread(send_then_half_close)
+        await asyncio.sleep(0.3)
+        for blocker in blockers:
+            await lane.release(blocker)
+        data = await asyncio.to_thread(sock.recv, 512)
+        sock.close()
+
+        self.assertTrue(data.startswith(b"HTTP/1.1 499"), data[:120])
+        self.assertEqual(_MockUpstreamHandler.recorded_paths, [])
+
+    async def test_bad_content_length_is_rejected(self) -> None:
+        def post(headers: bytes) -> int:
+            with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:
+                sock.sendall(headers)
+                return int(sock.recv(64).split(b" ")[1])
+
+        for value, expected in ((b"banana", 400), (b"-5", 400), (b"1099511627776", 413)):
+            raw = (
+                b"POST /chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Content-Length: " + value + b"\r\n\r\n"
+            )
+            code = await asyncio.to_thread(post, raw)
+            self.assertEqual(code, expected, value)
+
     async def test_malformed_request_framing_returns_400(self) -> None:
         def send_bad_request() -> int:
             with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:

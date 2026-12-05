@@ -43,6 +43,12 @@ logger = logging.getLogger("llm_pacer")
 
 MAX_DYNAMIC_LANES = 256
 
+# Generous enough for base64 image/audio parts, small enough that one client cannot
+# park a handler on a bogus `Content-Length` until the process exits.
+MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
+
+_EXTRA_REASON_PHRASES = {499: "Client Closed Request"}
+
 
 class ClientDisconnectedError(Exception):
     """Raised when the caller hung up while its request waited for a lane slot."""
@@ -50,6 +56,10 @@ class ClientDisconnectedError(Exception):
 
 class BadRequestError(Exception):
     """Raised when the client sends a request this HTTP/1.1 front end cannot frame."""
+
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class PacerProxyServer:
@@ -302,7 +312,7 @@ class PacerProxyServer:
         except BadRequestError as bad_exc:
             await self._send_json(
                 writer,
-                400,
+                bad_exc.status,
                 {"error": {"message": str(bad_exc), "type": "invalid_request"}},
             )
         except DisallowedUpstreamError as sec_exc:
@@ -344,6 +354,11 @@ class PacerProxyServer:
                     size = int(size_line.split(b";", 1)[0].strip(), 16)
                 except ValueError as exc:
                     raise BadRequestError("Malformed chunk size in request body.") from exc
+                if sum(len(chunk) for chunk in chunks) + size > MAX_REQUEST_BODY_BYTES:
+                    raise BadRequestError(
+                        f"Chunked request body exceeds the {MAX_REQUEST_BODY_BYTES} byte limit.",
+                        status=413,
+                    )
                 if size == 0:
                     await reader.readline()  # trailing CRLF
                     break
@@ -355,6 +370,14 @@ class PacerProxyServer:
             content_length = int(lower.get("content-length", "0") or "0")
         except ValueError as exc:
             raise BadRequestError("Malformed Content-Length header.") from exc
+        if content_length < 0:
+            raise BadRequestError("Negative Content-Length header.")
+        if content_length > MAX_REQUEST_BODY_BYTES:
+            raise BadRequestError(
+                f"Request body of {content_length} bytes exceeds the "
+                f"{MAX_REQUEST_BODY_BYTES} byte limit.",
+                status=413,
+            )
         if content_length > 0:
             return await reader.readexactly(content_length)
         return b""
@@ -430,6 +453,8 @@ class PacerProxyServer:
             lane.ensure_started()
 
         try:
+            # No client-EOF watchdog here (unlike _acquire_slot): a tunnel carries raw
+            # bytes as soon as it opens, so peeking at the reader could swallow them.
             lease = await lane.acquire(estimated_tokens=256)
         except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError) as q_err:
             await self._send_json(client_writer, 429, {"error": {"message": str(q_err)}})
@@ -464,6 +489,8 @@ class PacerProxyServer:
         """Pace and forward HTTP/1.1 -> WebSocket (101 Switching Protocols) upgrades (e.g. Realtime APIs)."""
         lane, prov_cfg = await self._resolve_lane_and_limits(profile)
         try:
+            # Same reasoning as the CONNECT path: WebSocket frames follow the 101, and
+            # a peek could consume one, so the queue wait is not watched for EOF.
             lease = await lane.acquire(estimated_tokens=profile.estimated_tokens)
         except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError) as q_err:
             await self._send_provider_error(
@@ -611,6 +638,7 @@ class PacerProxyServer:
                 lease = await self._acquire_slot(lane, profile, reader, heartbeat_cb)
             except ClientDisconnectedError as gone:
                 logger.debug("Client left before %s admitted it: %s", profile.provider, gone)
+                await self._send_client_closed(writer, gone)
                 return
             except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError) as q_err:
                 await self._send_provider_error(
@@ -891,11 +919,30 @@ class PacerProxyServer:
         writer.write("".join(lines).encode("latin-1") + body)
         await writer.drain()
 
+    async def _send_client_closed(self, writer: asyncio.StreamWriter, reason: Exception) -> None:
+        """Tell a half-closed client why its queued request was not dispatched.
+
+        Best effort: a fully closed socket raises here, which is expected.
+        """
+        try:
+            await self._send_json(
+                writer,
+                499,
+                {
+                    "error": {
+                        "message": f"Client disconnected while queued ({reason}).",
+                        "type": "client_closed_request",
+                    }
+                },
+            )
+        except Exception:
+            pass
+
     async def _send_json(
         self, writer: asyncio.StreamWriter, status: int, payload: dict
     ) -> None:
         raw = json.dumps(payload, indent=2).encode("utf-8")
-        reason = HTTP_REASON_PHRASES.get(status, "Unknown")
+        reason = _EXTRA_REASON_PHRASES.get(status) or HTTP_REASON_PHRASES.get(status, "Unknown")
         await self._write_raw_response(
             writer, status, reason, [("Content-Type", "application/json")], raw
         )

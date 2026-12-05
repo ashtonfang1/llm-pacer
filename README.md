@@ -238,6 +238,10 @@ virtual keys, log prompts, or give you a dashboard — LiteLLM or Portkey are be
 fits for that. It does one thing: keep bursty single-model traffic inside a quota you
 already have.
 
+One caveat: a client that sends a request and then shuts down its write half is
+indistinguishable from one that hung up, so if it is still queued it gets a `499`
+rather than a completion.
+
 ## Development
 
 ```bash
