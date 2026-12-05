@@ -24,14 +24,12 @@ jobs:
 
       - name: Confirm zero runtime dependencies
         run: |
-          python - <<'PY'
-          import re, sys
-          text = open("pyproject.toml", encoding="utf-8").read()
-          match = re.search(r"^dependencies\\s*=\\s*\\[(.*?)\\]", text, re.S | re.M)
-          deps = (match.group(1).strip() if match else "missing")
-          print("dependencies:", deps or "[]")
-          sys.exit(0 if deps == "" else 1)
-          PY
+          if grep -Eq '^dependencies[[:space:]]*=[[:space:]]*\[[[:space:]]*\]' pyproject.toml; then
+            echo "dependencies: []"
+          else
+            echo "pyproject.toml must keep dependencies = [] (stdlib only)"
+            exit 1
+          fi
 
       - name: Run test suite
         run: python -m unittest discover -s tests -v
