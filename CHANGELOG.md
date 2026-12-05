@@ -39,10 +39,19 @@ First public release.
 - **`llm-pacer env --cli <name>`** config templates for OpenCode, Codex, Goose, AIChat,
   Mods, Gemini CLI and Claude Code.
 - **`/_pacer/health`** and **`/_pacer/status`** telemetry endpoints.
-- CI on Python 3.10–3.13 with a zero-dependency test suite (17 tests).
+- CI on Python 3.10–3.13 with a zero-dependency test suite (18 tests).
+
+### Changed
+
+- The proxy owns its upstream thread pool (sized from `max_queue_size`) instead of
+  borrowing asyncio's default executor, so streams on lazily created lanes are not
+  serialised behind a pool the app never sized.
 
 ### Fixed
 
+- **Ctrl-C did not cancel in-flight streams.** Shutdown waited for every open SSE
+  connection, so a long generation kept streaming (and spending quota) after the user
+  asked it to stop. Connections are now cancelled and the process exits immediately.
 - **Streamed responses were buffered.** Reading the upstream with `read(4096)` held SSE
   frames until a 4 KiB block filled or the stream ended, which made token-by-token CLIs
   appear to hang. Frames are now forwarded as they arrive, with a test that fails if the

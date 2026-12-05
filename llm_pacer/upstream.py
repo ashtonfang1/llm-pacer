@@ -9,7 +9,7 @@ import re
 import socket
 import ssl
 from dataclasses import dataclass
-from typing import Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from .providers import join_upstream_path
@@ -98,24 +98,39 @@ class UpstreamResponse:
             self.close()
 
     def close(self) -> None:
-        try:
-            self._conn.close()
-        except Exception:
-            pass
+        for closer in (getattr(self._resp, "close", None), self._conn.close):
+            try:
+                if closer is not None:
+                    closer()
+            except Exception:
+                pass
+
+    def _socket(self) -> Optional[socket.socket]:
+        """Find the socket backing this response.
+
+        `HTTPConnection.sock` is already None for close-delimited responses (which is
+        what every SSE stream is), so fall back to the socket the response itself holds.
+        """
+        sock = getattr(self._conn, "sock", None)
+        if sock is not None:
+            return sock
+        raw = getattr(getattr(self._resp, "fp", None), "raw", None)
+        return getattr(raw, "_sock", None)
 
     def abort(self) -> None:
-        """Wake a reader thread blocked on this response and drop the connection."""
+        """Wake a reader thread blocked on this response.
+
+        Only the socket is shut down here: calling `close()` on a buffered response while
+        another thread is inside `read1()` blocks on the buffer's lock and would freeze
+        the event loop. The reader thread closes the response when its read returns.
+        """
+        sock = self._socket()
+        if sock is None:
+            return
         try:
-            sock = getattr(self._conn, "sock", None)
-            if sock is not None:
-                sock.shutdown(socket.SHUT_RDWR)
+            sock.shutdown(socket.SHUT_RDWR)
         except Exception:
             pass
-        try:
-            self._resp.close()
-        except Exception:
-            pass
-        self.close()
 
 
 def open_upstream_request(

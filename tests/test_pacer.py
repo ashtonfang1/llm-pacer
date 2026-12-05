@@ -102,8 +102,20 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(err)
             return
 
-        # 0. Deliberately slow SSE stream: first chunk now, rest after a pause.
-        # Proves the proxy forwards frames as they arrive instead of buffering them.
+        # 0. Deliberately slow SSE streams: first chunk now, rest after a pause.
+        # slow=1 proves frames are forwarded as they arrive instead of buffered;
+        # slow=2 stays open long enough to prove shutdown cancels in-flight work.
+        if "slow=2" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"first-chunk"}}]}\n\n')
+            self.wfile.flush()
+            time.sleep(6.0)
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"last-chunk"}}]}\n\n')
+            self.wfile.flush()
+            return
+
         if "slow=1" in self.path:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -200,6 +212,10 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
 
 class _ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        # Clients are cancelled on purpose in the shutdown test; keep CI output clean.
+        pass
 
 
 class TestRoutingAndPathNormalization(unittest.TestCase):
@@ -631,6 +647,38 @@ class TestStreamingAndDisconnect(unittest.IsolatedAsyncioTestCase):
             lane.snapshot()["in_flight"],
             0,
             "the concurrency slot must be released once the client disconnects",
+        )
+
+    async def test_close_interrupts_an_in_flight_stream(self) -> None:
+        def open_stream() -> socket.socket:
+            sock = socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=10.0)
+            body = b'{"model":"gpt-5","stream":true}'
+            sock.sendall(
+                b"POST /chat/completions?slow=2 HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode("latin-1")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            buf = b""
+            while b"first-chunk" not in buf:
+                chunk = sock.recv(1024)
+                if not chunk:
+                    break
+                buf += chunk
+            self.assertIn(b"first-chunk", buf)
+            return sock
+
+        sock = await asyncio.to_thread(open_stream)
+        started = time.monotonic()
+        await asyncio.wait_for(self.proxy.close(), timeout=5.0)
+        elapsed = time.monotonic() - started
+        sock.close()
+        self.assertLess(
+            elapsed,
+            2.5,
+            "shutdown must cancel in-flight streams instead of waiting for the upstream",
         )
 
     async def test_gemini_openai_compat_path_uses_the_gemini_lane(self) -> None:

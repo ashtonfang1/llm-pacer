@@ -62,12 +62,14 @@ class PacerProxyServer:
         }
         self._lane_lock = asyncio.Lock()
         self._server: Optional[asyncio.AbstractServer] = None
-        # Each streamed response pins one worker thread for its whole life, so the pool
-        # must be at least as large as the configured concurrency. The asyncio default
-        # (min(32, cpu+4)) silently stalls streams past that count on small machines.
-        configured_in_flight = sum(limits.concurrency for limits in config.providers.values())
+        self._conn_tasks: set[asyncio.Task] = set()
+        # Each streamed response pins one worker thread for its whole life. The asyncio
+        # default pool (min(32, cpu+4)) silently stalls streams past that count on small
+        # machines, and lanes can be created lazily, so size from the queue bound
+        # instead of the lanes present at startup.
+        pool_size = min(256, max(16, config.max_queue_size))
         self._executor = ThreadPoolExecutor(
-            max_workers=max(8, configured_in_flight + 8),
+            max_workers=pool_size,
             thread_name_prefix="llm-pacer-upstream",
         )
 
@@ -81,7 +83,7 @@ class PacerProxyServer:
         for lane in self.lanes.values():
             lane.ensure_started()
         self._server = await asyncio.start_server(
-            self._handle_client, host=self.config.host, port=self.config.port
+            self._track_connection, host=self.config.host, port=self.config.port
         )
         logger.info(
             "llm-pacer v%s listening on http://%s:%d (%d configured lanes)",
@@ -92,12 +94,38 @@ class PacerProxyServer:
         )
 
     async def close(self) -> None:
+        """Stop accepting, cancel in-flight streams, then release every lane.
+
+        Without cancelling handlers, `wait_closed()` blocks on live SSE connections, so
+        Ctrl-C would keep streaming (and spending quota) until the upstream finished.
+        """
         if self._server:
             self._server.close()
-            await self._server.wait_closed()
+        pending = [task for task in self._conn_tasks if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.wait(pending, timeout=2.0)
+        if self._server:
+            try:
+                await asyncio.wait_for(self._server.wait_closed(), timeout=2.0)
+            except asyncio.TimeoutError:
+                logger.debug("Timed out waiting for connections to close.")
         for lane in self.lanes.values():
             await lane.shutdown()
         self._executor.shutdown(wait=False)
+
+    async def _track_connection(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._conn_tasks.add(task)
+        try:
+            await self._handle_client(reader, writer)
+        finally:
+            if task is not None:
+                self._conn_tasks.discard(task)
 
     def _find_configured_lane_by_endpoint(self, hostname: str, port: int, path: str = "") -> Optional[str]:
         h = hostname.lower()

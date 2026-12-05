@@ -46,8 +46,8 @@ The usual fixes are worse than the crash:
 | **Sliding RPM / TPM / RPD pacing** | 60-second request and token windows plus a 24-hour request window, with a safety margin under the provider's hard limit. |
 | **SSE heartbeats while queued** | A stream that has to wait is answered with `200 OK` and `: llm-pacer-queue-heartbeat` comment frames, so CLI read timers never drop the socket. |
 | **429 cooldown, same model** | Upstream `429`/`503`/`529` pauses the whole lane using `Retry-After`, `retry-after-ms`, `x-ratelimit-reset-*` or Gemini's `retryDelay`, then replays the identical request. |
-| **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades are forwarded unchanged — only hop-by-hop headers are rebuilt. |
-| **Unlimited lanes** | Every provider gets its own queue and its own windows, so Groq traffic can never starve your Gemini quota. |
+| **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades are forwarded with bodies untouched. Transport headers are rebuilt (hop-by-hop headers dropped, `Accept-Encoding: identity` so token usage stays inspectable), never the payload. |
+| **Isolated lanes** | Every provider gets its own queue and its own windows, so Groq traffic can never starve your Gemini quota. Named lanes are unlimited; dynamically discovered hosts are capped at 256 to bound memory. |
 
 ## Try it in 10 seconds (no API key)
 
@@ -145,7 +145,7 @@ https://open.bigmodel.cn/api/paas/v4 + /chat/completions -> /api/paas/v4/chat/co
 Limits are yours to set. The queue dispatches at `rpm × safety_margin` and
 `tpm × safety_margin` (default margin `0.92`), so the configured number stays slightly
 below the provider's hard cliff — `rpm: 15` means an effective 13 requests per minute.
-`llm-pacer status` always reports the effective limit next to the configured one
+`llm-pacer status` always reports the limit it is actually pacing to
 (`rpm_used / rpm_effective_limit`). Defaults are conservative starting points, not
 guesses about your plan.
 
@@ -229,7 +229,7 @@ already have.
 ## Development
 
 ```bash
-make test     # python3 -m unittest discover -s tests -v   (17 tests, no deps)
+make test     # python3 -m unittest discover -s tests -v   (stdlib only, no deps)
 make run      # serve with examples/pacer.config.json
 ```
 
