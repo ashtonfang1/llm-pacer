@@ -297,7 +297,7 @@ code {
   opacity: 0.7;
 }
 
-.hero-panel { display: grid; gap: 0.9rem; }
+.hero-panel { display: grid; gap: 0.95rem; max-width: 560px; }
 
 .hero-note {
   font-size: 0.82rem;
@@ -358,11 +358,12 @@ code {
 
 .terminal pre {
   margin: 0;
-  padding: 1.05rem 1.15rem 1.25rem;
+  padding: 1.2rem 1.25rem 1.4rem;
   overflow-x: auto;
   font-family: var(--mono);
-  font-size: 0.82rem;
-  line-height: 1.85;
+  font-size: 0.86rem;
+  line-height: 1.95;
+  letter-spacing: 0;
   color: #cfd9e6;
   tab-size: 2;
 }
