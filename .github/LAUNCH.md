@@ -9,6 +9,8 @@ launch material.
 
 ## 1. The four settings
 
+**(a), (c) and (d) have `gh` one-liners; (b) and pinning are web-only.**
+
 ### a) Description and topics — 30 seconds
 
 The description is the line under the repo name; topics are what GitHub search and
@@ -42,9 +44,10 @@ git tag -a v0.2.0 -m "llm-pacer v0.2.0"   # skip if your clone already has the t
 git push origin v0.2.0
 ```
 
-No terminal? **Releases → Draft a new release → Choose a tag → type `v0.2.0` →
-Create new tag on publish.** The workflow then attaches the built files to that
-release. (GitHub Desktop: History → right-click the commit → Create Tag… → Push.)
+No terminal? **GitHub Desktop → History → right-click the commit → Create Tag… →
+name it `v0.2.0` → Push origin.** That is a real tag push, so the workflow runs.
+(Do not use the web "draft a release" form instead: a tag created that way does not
+fire the `push` event, so you would get a release with no built files attached.)
 
 `.github/workflows/release.yml` then runs the full test suite, builds the sdist and
 wheel, and publishes the GitHub release with generated notes and both artifacts
@@ -98,9 +101,10 @@ request.
 
 llm-pacer is a localhost HTTP proxy: it queues requests FIFO per provider, keeps
 the SSE connection warm with heartbeat comments while they wait, and when the
-provider does push back it pauses that whole lane for exactly as long as the
-provider asked (Retry-After, retry-after-ms, x-ratelimit-reset-*, or Gemini's
-retryDelay) and replays the same request instead of retrying into the same wall.
+provider does push back it pauses that whole lane for the duration the provider
+asked for — Retry-After, retry-after-ms, x-ratelimit-reset-*, or Gemini's
+retryDelay, capped at 120 s and jittered — then replays the same request instead
+of retrying into the same wall.
 It never routes to a different model, never rewrites the payload, and has zero
 third-party dependencies (it is stdlib + asyncio, so `git clone` is the install).
 
@@ -137,9 +141,9 @@ everything fails with 429, usually at the worst moment.
 
 llm-pacer sits on localhost and does one thing: per-provider FIFO queue + pacing
 inside a limit you set, with SSE heartbeats so the client does not time out while
-it waits. When the provider pushes back anyway, it parks that lane for exactly as
-long as the provider asked (Retry-After or the reset headers) and replays the same
-request, instead of hammering retries.
+it waits. When the provider pushes back anyway, it parks that lane for the duration
+it asked for (Retry-After or the reset headers, capped at 120 s and jittered) and
+replays the same request, instead of hammering retries.
 
 What it deliberately does not do: route between models, rewrite payloads, log
 prompts, or add a dashboard.
