@@ -22,6 +22,12 @@
 <meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1018'/%3E%3Crect x='7' y='9' width='3.5' height='14' rx='1.75' fill='%23f5c469'/%3E%3Crect x='14.25' y='9' width='3.5' height='14' rx='1.75' fill='%237ef0b2'/%3E%3Ccircle cx='24' cy='16' r='3' fill='%23f5c469'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
+<noscript>
+  <style>
+    .copy { display: none; }
+    #sim { display: none; }
+  </style>
+</noscript>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,14 +55,15 @@
       GitHub
     </a>
   </div>
-  <nav class="wrap mobile-nav" aria-label="Sections">
-    <a href="#why">Why</a>
-    <a href="#how">How it works</a>
-    <a href="#demo">Demo</a>
-    <a href="#start">Install</a>
-    <a href="#faq">FAQ</a>
-  </nav>
 </header>
+
+<nav class="wrap mobile-nav" aria-label="Sections">
+  <a href="#why">Why</a>
+  <a href="#how">How it works</a>
+  <a href="#demo">Demo</a>
+  <a href="#start">Install</a>
+  <a href="#faq">FAQ</a>
+</nav>
 
 <main id="main">
   <section class="hero" id="top">
@@ -90,12 +97,12 @@
 <pre><code><span class="t-prompt">$</span> git clone https://github.com/ashtonfang1/llm-pacer
 <span class="t-prompt">$</span> cd llm-pacer
 <span class="t-prompt">$</span> python3 -m llm_pacer demo
-<span class="t-dim"># mock upstream · five bursty streams · no API key</span>
-<span class="t-ok">req 0</span>  <span class="t-dim">HTTP/1.1 200 OK</span>   <span class="t-num">0.43s</span>
-<span class="t-ok">req 1</span>  <span class="t-dim">HTTP/1.1 200 OK</span>   <span class="t-num">0.84s</span>  <span class="t-heart">heartbeats=1</span>
-<span class="t-ok">req 2</span>  <span class="t-dim">HTTP/1.1 200 OK</span>   <span class="t-num">1.26s</span>  <span class="t-heart">heartbeats=3</span>
-<span class="t-ok">req 3</span>  <span class="t-dim">HTTP/1.1 200 OK</span>   <span class="t-num">1.68s</span>  <span class="t-heart">heartbeats=5</span>
-<span class="t-ok">req 4</span>  <span class="t-dim">HTTP/1.1 200 OK</span>   <span class="t-num">2.09s</span>  <span class="t-heart">heartbeats=6</span>
+<span class="t-dim"># mock upstream · no API key</span>
+<span class="t-ok">req 0</span>  <span class="t-dim"><span class="t-proto">HTTP/1.1 </span>200 OK</span>   <span class="t-num">0.43s</span>
+<span class="t-ok">req 1</span>  <span class="t-dim"><span class="t-proto">HTTP/1.1 </span>200 OK</span>   <span class="t-num">0.84s</span>  <span class="t-heart">heartbeats=1</span>
+<span class="t-ok">req 2</span>  <span class="t-dim"><span class="t-proto">HTTP/1.1 </span>200 OK</span>   <span class="t-num">1.26s</span>  <span class="t-heart">heartbeats=3</span>
+<span class="t-ok">req 3</span>  <span class="t-dim"><span class="t-proto">HTTP/1.1 </span>200 OK</span>   <span class="t-num">1.68s</span>  <span class="t-heart">heartbeats=5</span>
+<span class="t-ok">req 4</span>  <span class="t-dim"><span class="t-proto">HTTP/1.1 </span>200 OK</span>   <span class="t-num">2.09s</span>  <span class="t-heart">heartbeats=6</span>
 <span class="t-dim">admitted=5  queued_events=4</span>
 <span class="t-dim">upstream_429s=</span><span class="t-ok">0</span>  <span class="t-dim">model_fallbacks=</span><span class="t-ok">0</span></code></pre>
         </figure>
@@ -184,7 +191,7 @@
         <div class="sim-body">
           <div class="sim-col">
             <p class="sim-label">queue <span class="tag">FIFO</span></p>
-            <div class="queue" id="sim-queue"></div>
+            <div class="queue" id="sim-queue" data-empty="idle — nothing queued"></div>
           </div>
           <div class="sim-gate" aria-hidden="true">
             <span class="gate-dot"></span>
@@ -195,7 +202,7 @@
           </div>
           <div class="sim-col">
             <p class="sim-label">upstream</p>
-            <div class="flight" id="sim-flight"></div>
+            <div class="flight" id="sim-flight" data-empty="waiting for traffic"></div>
           </div>
         </div>
 
@@ -206,6 +213,9 @@
         </dl>
         <p class="sr-only" id="sim-status" role="status"></p>
       </div>
+      <noscript>
+        <p class="sim-noscript">The simulator needs JavaScript. The real thing is one command: <code>python3 -m llm_pacer demo</code>.</p>
+      </noscript>
       <p class="fineprint">An illustration of admission order and heartbeats, not a benchmark. The real thing is one command: <code>python3 -m llm_pacer demo</code>.</p>
     </div>
   </section>
@@ -300,12 +310,10 @@
         <ul class="install-bullets">
           <li>Tired? Just tell your CLI to clone this or whatever their terminology is.</li>
         </ul>
-        <p class="install-sub">It's stdlib Python 3.10+ with no dependencies, so the checkout <em>is</em> the install. No package manager, no config file, no account.</p>
         <div class="repo-row">
           <code>github.com/ashtonfang1/llm-pacer</code>
           <button class="copy copy-lg" type="button" data-copy="git clone https://github.com/ashtonfang1/llm-pacer">Copy clone command</button>
         </div>
-        <p class="install-foot">Limits, routes and per-CLI setup live in the <a href="https://github.com/ashtonfang1/llm-pacer#readme">README</a>.</p>
       </div>
     </div>
   </section>

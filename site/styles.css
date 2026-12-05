@@ -370,6 +370,7 @@ code {
 .terminal code { background: none; padding: 0; font-size: inherit; color: inherit; }
 .t-prompt { color: var(--amber); user-select: none; }
 .t-dim { color: var(--muted-2); }
+.t-proto { color: inherit; }
 .t-ok { color: var(--green); }
 .t-num { color: #cbb9a0; }
 .t-heart { color: var(--amber); }
@@ -786,13 +787,6 @@ code {
   background: linear-gradient(135deg, var(--amber), var(--green));
 }
 
-.install-sub {
-  margin-top: 1.1rem;
-  max-width: 46em;
-  color: var(--muted);
-  font-size: 0.98rem;
-}
-
 .repo-row {
   display: flex;
   flex-wrap: wrap;
@@ -812,9 +806,14 @@ code {
 }
 .copy-lg { font-family: var(--sans); font-size: 0.82rem; padding: 0.5rem 0.85rem; border-radius: 9px; }
 
-.install-foot { margin-top: 1.2rem; font-size: 0.86rem; color: var(--muted-2); }
-.install-foot a { color: var(--amber); border-bottom: 1px solid rgba(245, 196, 105, 0.4); }
-.install-foot a:hover { color: #ffe2a8; }
+.sim-noscript {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
 
 /* ---------- scope ---------- */
 
@@ -978,16 +977,14 @@ details p {
 }
 
 @media (max-width: 860px) {
-  html { scroll-padding-top: 130px; }
   .nav-links { display: none; }
   .nav-cta { margin-left: auto; }
   .cta-inner { flex-direction: column; align-items: flex-start; }
   .mobile-nav {
     display: flex;
     gap: 0.45rem;
-    padding: 0.55rem 0 0.7rem;
+    padding: 0.65rem 0 0.35rem;
     overflow-x: auto;
-    border-top: 1px solid var(--line);
     scrollbar-width: none;
   }
   .mobile-nav::-webkit-scrollbar { display: none; }
@@ -1028,6 +1025,14 @@ details p {
 
 @media (max-width: 480px) {
   .eyebrow { font-size: 0.7rem; letter-spacing: 0.09em; }
+  .mobile-nav {
+    padding-right: 1.1rem;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  }
+  /* keep the request rows aligned on phones: the protocol token is the only
+     part that does not change between rows */
+  .t-proto { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
