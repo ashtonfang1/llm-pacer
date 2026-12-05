@@ -1,0 +1,536 @@
+"""End-to-end and unit test suite for llm-pacer v0.2.0 (zero external dependencies)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import http.client
+import http.server
+import io
+import json
+import logging
+import os
+import socket
+import socketserver
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from unittest.mock import patch
+
+from llm_pacer.cli import render_cli_snippet
+from llm_pacer.config import PacerConfig, ProviderLimits
+from llm_pacer.limiter import ProviderLane
+from llm_pacer.providers import (
+    StreamUsageTracker,
+    detect_and_profile_request,
+    join_upstream_path,
+)
+from llm_pacer.proxy import PacerProxyServer
+
+# IsolatedAsyncioTestCase enables asyncio debug mode, which logs every slow callback.
+# Keep CI output readable while still failing loudly on real errors.
+logging.getLogger("asyncio").setLevel(logging.ERROR)
+
+
+class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
+    """Simulates Gemini, Anthropic, OpenAI, Groq (/openai/v1), OpenRouter (/api/v1), and WebSockets."""
+
+    fail_first_429_count = 0
+    recorded_paths: list[str] = []
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        _MockUpstreamHandler.recorded_paths.append(self.path)
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(101, "Switching Protocols")
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.end_headers()
+            self.wfile.flush()
+            # Echo one frame line and close cleanly
+            line = self.rfile.readline()
+            if line:
+                self.wfile.write(b"WS_ECHO:" + line)
+                self.wfile.flush()
+            return
+
+        resp = json.dumps({"ok": True, "path": self.path}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resp)))
+        self.end_headers()
+        self.wfile.write(resp)
+
+    def do_POST(self) -> None:
+        _MockUpstreamHandler.recorded_paths.append(self.path)
+        length = int(self.headers.get("Content-Length", "0"))
+        raw_body = self.rfile.read(length) if length else b""
+
+        if _MockUpstreamHandler.fail_first_429_count > 0:
+            _MockUpstreamHandler.fail_first_429_count -= 1
+            err = json.dumps(
+                {
+                    "error": {
+                        "code": 429,
+                        "message": "Resource has been exhausted",
+                        "details": [{"retryDelay": "0.25s"}],
+                    }
+                }
+            ).encode("utf-8")
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("x-ratelimit-reset-requests", "250ms")
+            self.send_header("Content-Length", str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
+
+        # 1. Gemini SSE stream
+        if "streamGenerateContent" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            events = [
+                {"candidates": [{"content": {"parts": [{"text": "Hello "}]}}]},
+                {
+                    "candidates": [{"content": {"parts": [{"text": "Gemini!"}]}}],
+                    "usageMetadata": {
+                        "promptTokenCount": 12,
+                        "candidatesTokenCount": 8,
+                        "totalTokenCount": 20,
+                    },
+                },
+            ]
+            for ev in events:
+                self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                time.sleep(0.02)
+            return
+
+        # 2. Anthropic /v1/messages SSE stream or JSON
+        if self.path == "/v1/messages":
+            payload = json.loads(raw_body.decode("utf-8") or "{}")
+            if payload.get("stream"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                chunks = [
+                    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":25,"output_tokens":1}}}\n\n',
+                    'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"text":"Hi Claude"}}\n\n',
+                    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":15}}\n\n',
+                ]
+                for ch in chunks:
+                    self.wfile.write(ch.encode("utf-8"))
+                    self.wfile.flush()
+                return
+            resp = json.dumps(
+                {"id": "msg_1", "type": "message", "usage": {"input_tokens": 11, "output_tokens": 9}}
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+            return
+
+        # 3. Strict path validation for Groq (/openai/v1/chat/completions) & OpenRouter (/api/v1/chat/completions)
+        if self.path in (
+            "/v1/chat/completions",
+            "/openai/v1/chat/completions",
+            "/api/v1/chat/completions",
+            "/v1/responses",
+        ):
+            resp = json.dumps(
+                {
+                    "id": "chatcmpl-123",
+                    "seen_path": self.path,
+                    "choices": [{"message": {"role": "assistant", "content": "Hi OpenAI"}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+            return
+
+        # Return 404 if a double-v1 path like /v1/v1/... or /openai/v1/v1/... leaked!
+        self.send_response(404)
+        err = json.dumps({"error": f"Unexpected path: {self.path}"}).encode("utf-8")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(err)))
+        self.end_headers()
+        self.wfile.write(err)
+
+
+class _ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+class TestRoutingAndPathNormalization(unittest.TestCase):
+    def test_detect_gemini_anthropic_openai(self) -> None:
+        g_prof = detect_and_profile_request(
+            "POST",
+            "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
+            {"x-goog-api-key": "test"},
+            b'{"contents":[{"parts":[{"text":"hi"}]}]}',
+        )
+        self.assertEqual(g_prof.provider, "gemini")
+        self.assertEqual(g_prof.wire_format, "gemini")
+        self.assertEqual(g_prof.model, "gemini-2.5-pro")
+        self.assertTrue(g_prof.is_sse)
+
+        a_prof = detect_and_profile_request(
+            "POST",
+            "/messages",  # Bare path auto-heals to /v1/messages!
+            {"anthropic-version": "2023-06-01"},
+            b'{"model":"claude-sonnet-4-5","stream":true,"max_tokens":256}',
+        )
+        self.assertEqual(a_prof.provider, "anthropic")
+        self.assertEqual(a_prof.upstream_path_and_query, "/v1/messages")
+        self.assertTrue(a_prof.is_sse)
+
+        o_prof = detect_and_profile_request(
+            "POST",
+            "/v1/v1/chat/completions",  # Double /v1/v1 auto-heals!
+            {"Authorization": "Bearer sk-test"},
+            b'{"model":"gpt-5","stream":false}',
+        )
+        self.assertEqual(o_prof.provider, "openai")
+        self.assertEqual(o_prof.upstream_path_and_query, "/v1/chat/completions")
+
+    def test_algebraic_join_upstream_path(self) -> None:
+        self.assertEqual(
+            join_upstream_path("https://api.groq.com/openai/v1", "/v1/chat/completions"),
+            "/openai/v1/chat/completions",
+        )
+        self.assertEqual(
+            join_upstream_path("https://api.groq.com/openai/v1", "/chat/completions"),
+            "/openai/v1/chat/completions",
+        )
+        self.assertEqual(
+            join_upstream_path("https://openrouter.ai/api/v1", "/v1/v1/chat/completions"),
+            "/api/v1/chat/completions",
+        )
+        self.assertEqual(
+            join_upstream_path("https://open.bigmodel.cn/api/paas/v4", "/chat/completions"),
+            "/api/paas/v4/chat/completions",
+        )
+        self.assertEqual(
+            join_upstream_path("https://generativelanguage.googleapis.com/v1beta/openai", "/v1/chat/completions"),
+            "/v1beta/openai/chat/completions",
+        )
+
+    def test_env_discovery_and_cli_templates(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "PACER_CUSTOMGW_UPSTREAM": "https://gw.example.com/v1",
+                "PACER_CUSTOMGW_RPM": "42",
+                "PACER_GROQ_RPM": "19",
+            },
+            clear=False,
+        ):
+            cfg = PacerConfig.default()
+            self.assertIn("customgw", cfg.providers)
+            self.assertEqual(cfg.providers["customgw"].rpm, 42)
+            self.assertEqual(cfg.providers["groq"].rpm, 19)
+
+        for cli_target in ("all", "opencode", "codex", "goose", "aichat", "mods"):
+            rendered = render_cli_snippet(cli_target, 8787)
+            self.assertIn("127.0.0.1:8787", rendered)
+
+    def test_stream_usage_tracker(self) -> None:
+        tracker = StreamUsageTracker("anthropic")
+        tracker.feed(b'data: {"type":"message_start","message":{"usage":{"input_tokens":30,"output_tokens":2}}}\n\n')
+        tracker.feed(b'data: {"type":"message_delta","usage":{"output_tokens":18}}\n\n')
+        self.assertEqual(tracker.actual_tokens, 48)
+
+
+class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        _MockUpstreamHandler.fail_first_429_count = 0
+        _MockUpstreamHandler.recorded_paths.clear()
+        self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
+        self.upstream_port = self.upstream.server_address[1]
+        self.upstream_thread = threading.Thread(target=self.upstream.serve_forever, daemon=True)
+        self.upstream_thread.start()
+
+        base_url = f"http://127.0.0.1:{self.upstream_port}"
+        self.cfg = PacerConfig(
+            host="127.0.0.1",
+            port=0,
+            max_queue_size=16,
+            max_queue_wait_sec=10.0,
+            heartbeat_interval_sec=0.10,
+            max_upstream_retries=2,
+            base_backoff_sec=0.2,
+            providers={
+                "gemini": ProviderLimits(upstream_base_url=base_url, rpm=10, tpm=50_000, rpd=500, concurrency=1),
+                "anthropic": ProviderLimits(upstream_base_url=base_url, rpm=10, tpm=50_000, rpd=500, concurrency=2),
+                "openai": ProviderLimits(upstream_base_url=base_url, rpm=10, tpm=50_000, rpd=500, concurrency=2),
+                "groq": ProviderLimits(
+                    upstream_base_url=f"{base_url}/openai/v1", rpm=10, tpm=50_000, rpd=500, concurrency=2
+                ),
+                "openrouter": ProviderLimits(
+                    upstream_base_url=f"{base_url}/api/v1", rpm=10, tpm=50_000, rpd=500, concurrency=2
+                ),
+            },
+        )
+        self.proxy = PacerProxyServer(self.cfg)
+        await self.proxy.start()
+        self.proxy_url = f"http://127.0.0.1:{self.proxy.bound_port}"
+
+    async def asyncTearDown(self) -> None:
+        await self.proxy.close()
+        self.upstream.shutdown()
+        self.upstream.server_close()
+
+    async def test_strict_fifo_order(self) -> None:
+        fake_now = [1000.0]
+        lane = ProviderLane(
+            "gemini",
+            ProviderLimits(upstream_base_url="http://localhost", rpm=2, tpm=1000, rpd=100, concurrency=1, safety_margin=1.0),
+            max_queue_size=10,
+            clock=lambda: fake_now[0],
+        )
+        admitted_order: list[int] = []
+
+        async def worker(idx: int) -> None:
+            lease = await lane.acquire(estimated_tokens=300)
+            admitted_order.append(idx)
+            await asyncio.sleep(0.01)
+            await lane.release(lease, actual_tokens=50)
+
+        t1 = asyncio.create_task(worker(1))
+        await asyncio.sleep(0.005)
+        t2 = asyncio.create_task(worker(2))
+        await asyncio.sleep(0.005)
+        t3 = asyncio.create_task(worker(3))
+
+        await asyncio.gather(t1, t2)
+        self.assertEqual(admitted_order, [1, 2])
+        self.assertFalse(t3.done())
+
+        fake_now[0] += 61.0
+        lane._wakeup.set()
+        await t3
+        self.assertEqual(admitted_order, [1, 2, 3])
+        await lane.shutdown()
+
+    async def test_multi_provider_named_lanes_and_path_healing(self) -> None:
+        def post_json(path: str, payload: dict) -> dict:
+            req = urllib.request.Request(
+                f"{self.proxy_url}{path}",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Authorization": "Bearer sk-test"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        # 1. Groq with sloppy double /v1/v1 -> heals & deduplicates against /openai/v1!
+        r_groq = await asyncio.to_thread(post_json, "/groq/v1/v1/chat/completions", {"model": "llama-3.3-70b"})
+        self.assertEqual(r_groq["seen_path"], "/openai/v1/chat/completions")
+
+        # 2. OpenRouter with bare /chat/completions -> joins cleanly onto /api/v1!
+        r_or = await asyncio.to_thread(post_json, "/openrouter/chat/completions", {"model": "deepseek/deepseek-r1"})
+        self.assertEqual(r_or["seen_path"], "/api/v1/chat/completions")
+
+        # Verify independent lane token accounting
+        self.assertEqual(self.proxy.lanes["groq"].snapshot()["tpm_used"], 15)
+        self.assertEqual(self.proxy.lanes["openrouter"].snapshot()["tpm_used"], 15)
+        self.assertEqual(self.proxy.lanes["openai"].snapshot()["tpm_used"], 0)
+
+    async def test_dynamic_url_in_path_and_ssrf_block(self) -> None:
+        # Dynamic URL-in-path using an unconfigured port/host alias via X-Pacer-Lane
+        dyn_target = (
+            f"{self.proxy_url}/http://127.0.0.1:{self.upstream_port}/chat/completions"
+        )
+
+        def call_dyn() -> dict:
+            req = urllib.request.Request(
+                dyn_target,
+                data=b'{"model":"custom-indie-model"}',
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Pacer-Lane": "dynamic:custom-indie",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        res = await asyncio.to_thread(call_dyn)
+        self.assertEqual(res["seen_path"], "/v1/chat/completions")
+        self.assertIn("dynamic:custom-indie", self.proxy.lanes)
+        self.assertEqual(self.proxy.lanes["dynamic:custom-indie"].snapshot()["tpm_used"], 15)
+
+        # Verify SSRF guard blocks cloud metadata IP 169.254.169.254
+        def call_ssrf() -> int:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/http://169.254.169.254/latest/meta-data/",
+                method="GET",
+            )
+            try:
+                urllib.request.urlopen(req, timeout=3.0)
+                return 200
+            except urllib.error.HTTPError as e:
+                return e.code
+
+        code = await asyncio.to_thread(call_ssrf)
+        self.assertEqual(code, 403)
+
+    async def test_websocket_upgrade_and_connect_tunnel(self) -> None:
+        # 1. WebSocket 101 Switching Protocols upgrade + bidirectional frame relay
+        def run_ws_handshake() -> bytes:
+            with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:
+                handshake = (
+                    "GET /v1/realtime?model=gpt-realtime HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1:{self.proxy.bound_port}\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    "Sec-WebSocket-Version: 13\r\n\r\n"
+                )
+                sock.sendall(handshake.encode("latin-1"))
+                buf = b""
+                while b"\r\n\r\n" not in buf:
+                    buf += sock.recv(1024)
+                sock.sendall(b"ping-realtime\n")
+                echo = sock.recv(1024)
+                return buf + echo
+
+        ws_raw = await asyncio.to_thread(run_ws_handshake)
+        self.assertIn(b"101 Switching Protocols", ws_raw)
+        self.assertIn(b"WS_ECHO:ping-realtime", ws_raw)
+
+        # 2. HTTPS_PROXY HTTP CONNECT tunnel
+        def run_connect_tunnel() -> dict:
+            conn = http.client.HTTPConnection("127.0.0.1", self.proxy.bound_port, timeout=5.0)
+            conn.set_tunnel("127.0.0.1", self.upstream_port)
+            conn.request("GET", "/v1/tunnel-check")
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
+            return data
+
+        tun_res = await asyncio.to_thread(run_connect_tunnel)
+        self.assertTrue(tun_res["ok"])
+        self.assertEqual(tun_res["path"], "/v1/tunnel-check")
+
+    async def test_sse_heartbeat_and_429_retry(self) -> None:
+        gemini_lane = self.proxy.lanes["gemini"]
+        blocker = await gemini_lane.acquire(estimated_tokens=10)
+
+        async def release_soon() -> None:
+            await asyncio.sleep(0.25)
+            await gemini_lane.release(blocker, actual_tokens=10)
+
+        rel_task = asyncio.create_task(release_soon())
+
+        def do_stream() -> str:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+                data=b'{"contents":[{"parts":[{"text":"hello"}]}]}',
+                headers={"Content-Type": "application/json", "x-goog-api-key": "dummy"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return resp.read().decode("utf-8")
+
+        raw_sse = await asyncio.to_thread(do_stream)
+        await rel_task
+        self.assertIn(": llm-pacer-queue-heartbeat", raw_sse)
+        self.assertIn("Gemini!", raw_sse)
+        self.assertEqual(gemini_lane.snapshot()["tpm_used"], 30)
+
+        # Verify transient 429 retry with Go-style x-ratelimit-reset-requests header
+        _MockUpstreamHandler.fail_first_429_count = 1
+
+        def do_openai_429() -> dict:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/chat/completions",  # bare path also heals here!
+                data=b'{"model":"gpt-5"}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        res_429 = await asyncio.to_thread(do_openai_429)
+        self.assertEqual(res_429["choices"][0]["message"]["content"], "Hi OpenAI")
+        self.assertEqual(self.proxy.lanes["openai"].snapshot()["stats"]["upstream_429s"], 1)
+
+    async def test_health_and_status_endpoints(self) -> None:
+        def get_json(path: str) -> dict:
+            with urllib.request.urlopen(f"{self.proxy_url}{path}", timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        health = await asyncio.to_thread(get_json, "/_pacer/health")
+        self.assertEqual(health["status"], "ok")
+
+        status = await asyncio.to_thread(get_json, "/_pacer/status")
+        self.assertIn("gemini", status["lanes"])
+        self.assertIn("rpm_used", status["lanes"]["gemini"])
+        self.assertIn("upstream_base_url", status["lanes"]["gemini"])
+
+    async def test_connect_tunnel_blocks_cloud_metadata_ip(self) -> None:
+        def connect_metadata() -> bytes:
+            with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:
+                sock.sendall(
+                    b"CONNECT 169.254.169.254:80 HTTP/1.1\r\n"
+                    b"Host: 169.254.169.254:80\r\n\r\n"
+                )
+                return sock.recv(4096)
+
+        raw = await asyncio.to_thread(connect_metadata)
+        self.assertIn(b"403", raw.split(b"\r\n", 1)[0])
+
+
+class TestLaneResolution(unittest.IsolatedAsyncioTestCase):
+    async def test_openai_fallback_lane_is_created_on_demand(self) -> None:
+        cfg = PacerConfig(
+            host="127.0.0.1",
+            port=0,
+            providers={
+                "my-vllm": ProviderLimits(upstream_base_url="http://127.0.0.1:8000/v1"),
+            },
+        )
+        proxy = PacerProxyServer(cfg)
+        await proxy.start()
+        try:
+            profile = detect_and_profile_request(
+                "POST",
+                "/v1/chat/completions",
+                {"Authorization": "Bearer sk-test"},
+                b'{"model":"gpt-5"}',
+            )
+            lane, limits = await proxy._resolve_lane_and_limits(profile)
+            self.assertEqual(lane.name, "openai")
+            self.assertEqual(limits.upstream_base_url, "https://api.openai.com")
+        finally:
+            await proxy.close()
+
+
+class TestDemoCommand(unittest.TestCase):
+    def test_zero_key_demo_completes(self) -> None:
+        from llm_pacer.demo import run_demo
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            exit_code = asyncio.run(run_demo(requests=3))
+        output = buffer.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("0 upstream 429s, 0 fallbacks", output)
+        self.assertIn("model_fallbacks=0", output)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

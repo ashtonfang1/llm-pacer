@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-pacer"
+version = "0.2.0"
+description = "Zero-dependency local FIFO rate-limit queue, SSE heartbeat and universal routing proxy for AI CLIs and SDKs (no model fallbacks)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{name = "Open Source Contributors"}]
+keywords = [
+    "llm",
+    "rate-limit",
+    "rate-limiting",
+    "proxy",
+    "fifo",
+    "sse",
+    "gemini-cli",
+    "claude-code",
+    "codex",
+    "opencode",
+    "aider",
+    "openrouter",
+    "groq",
+    "ollama",
+    "429",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: Proxy Servers",
+    "Topic :: Software Development :: Build Tools",
+]
+dependencies = []
+
+[project.scripts]
+llm-pacer = "llm_pacer.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ashtonfang1/llm-pacer"
+Repository = "https://github.com/ashtonfang1/llm-pacer"
+Issues = "https://github.com/ashtonfang1/llm-pacer/issues"
+Changelog = "https://github.com/ashtonfang1/llm-pacer/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["llm_pacer*"]

@@ -1,0 +1,68 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "max_queue_size": 128,
+  "max_queue_wait_sec": 300.0,
+  "heartbeat_interval_sec": 8.0,
+  "max_upstream_retries": 2,
+  "base_backoff_sec": 2.0,
+  "allow_dynamic_upstreams": true,
+  "allow_connect_tunnel": true,
+  "default_provider_limits": {
+    "rpm": 30,
+    "tpm": 100000,
+    "rpd": 10000,
+    "concurrency": 3,
+    "safety_margin": 0.92
+  },
+  "providers": {
+    "gemini": {
+      "upstream_base_url": "https://generativelanguage.googleapis.com",
+      "rpm": 15,
+      "tpm": 250000,
+      "rpd": 1500,
+      "concurrency": 2,
+      "safety_margin": 0.92
+    },
+    "anthropic": {
+      "upstream_base_url": "https://api.anthropic.com",
+      "rpm": 50,
+      "tpm": 40000,
+      "rpd": 10000,
+      "concurrency": 3,
+      "safety_margin": 0.92
+    },
+    "openai": {
+      "upstream_base_url": "https://api.openai.com",
+      "rpm": 60,
+      "tpm": 60000,
+      "rpd": 10000,
+      "concurrency": 4,
+      "safety_margin": 0.92
+    },
+    "groq": {
+      "upstream_base_url": "https://api.groq.com/openai/v1",
+      "rpm": 30,
+      "tpm": 60000,
+      "rpd": 14400,
+      "concurrency": 2,
+      "safety_margin": 0.92
+    },
+    "openrouter": {
+      "upstream_base_url": "https://openrouter.ai/api/v1",
+      "rpm": 60,
+      "tpm": 200000,
+      "rpd": 10000,
+      "concurrency": 4,
+      "safety_margin": 0.92
+    },
+    "deepseek": {
+      "upstream_base_url": "https://api.deepseek.com/v1",
+      "rpm": 60,
+      "tpm": 200000,
+      "rpd": 10000,
+      "concurrency": 4,
+      "safety_margin": 0.92
+    }
+  }
+}

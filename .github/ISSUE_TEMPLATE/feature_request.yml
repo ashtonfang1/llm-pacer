@@ -1,0 +1,44 @@
+name: Feature request
+description: A CLI, provider or protocol that should work but does not.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        llm-pacer has four non-negotiables: no model fallbacks, no payload rewriting,
+        no hidden local 429s for burst traffic, and no runtime dependencies. Requests
+        that need to break one of those will be closed.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What breaks today, with the exact request or CLI behaviour.
+      placeholder: The `acme` CLI sends /v1beta/models/... with an `alt=sse` query param and gets a 404.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The smallest change that fixes it, if you have one in mind.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Protocol / routing
+        - Scheduler / pacing
+        - Streaming / heartbeats
+        - A specific CLI
+        - A provider preset
+        - Documentation
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: This works without changing the model or the request payload.
+          required: true
+        - label: This can be implemented with the Python standard library only.

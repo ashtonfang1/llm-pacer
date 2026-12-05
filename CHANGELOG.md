@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to this project are documented here. This project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] — 2026-12-05
+
+First public release.
+
+### Added
+
+- **Strict per-provider FIFO queues** with sliding 60-second RPM and TPM windows, a
+  24-hour RPD window, active-concurrency caps and a configurable safety margin.
+- **SSE keep-alive heartbeats** (`: llm-pacer-queue-heartbeat`) so streaming CLIs do not
+  drop the socket while a request waits in the queue.
+- **Lane-wide `429` / `503` / `529` cooldown** parsed from `Retry-After`,
+  `retry-after-ms`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and Gemini's
+  JSON `retryDelay`, replaying the identical request without changing models.
+- **Native protocol pass-through**: Google Gemini (`/v1beta/models/*`, `/v1beta/openai`),
+  Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON
+  streams, and WebSocket upgrades.
+- **Unlimited named lanes** from JSON, CLI flags (`--upstream`, `--set-rpm`, `--set-tpm`)
+  or `PACER_<NAME>_*` environment variables, plus lazy presets for OpenRouter, Groq,
+  DeepSeek, Mistral, Together, xAI, Fireworks, Cerebras, Perplexity, Cohere and Ollama.
+- **Zero-config dynamic routing**: `http://127.0.0.1:8787/https://<host>/v1`,
+  `X-Pacer-Upstream` and `X-Pacer-Lane` create an isolated lane per host on first use.
+- **Algebraic path healing**: duplicate `/v1/v1` and `/v1/v1beta` segments, bare
+  `/chat/completions`, `/messages` and `/responses` paths, and base-URL prefix/suffix
+  overlap are all normalised before the request leaves the proxy.
+- **`HTTP CONNECT` tunnelling** with per-host connection pacing, so `HTTPS_PROXY`-only
+  CLIs work without breaking TLS.
+- **SSRF guards** blocking cloud metadata and link-local addresses for dynamic upstreams
+  and tunnel targets.
+- **`llm-pacer demo`**: a zero-key local demo of FIFO pacing, heartbeats and telemetry.
+- **`llm-pacer env --cli <name>`** config templates for OpenCode, Codex, Goose, AIChat,
+  Mods, Gemini CLI and Claude Code.
+- **`/_pacer/health`** and **`/_pacer/status`** telemetry endpoints.
+- CI on Python 3.10–3.13 with a zero-dependency test suite (13 tests).
+
+### Fixed
+
+- A client disconnect during a streamed response could leave the upstream reader thread
+  blocked on a full queue; it now stops promptly and the request is released.
+- JSON error responses advertised `HTTP/1.1 <code> Error` instead of the correct reason
+  phrase.
+- A config containing only custom lanes raised `KeyError: 'openai'` for plain
+  OpenAI-style traffic; the built-in lane is now created on demand.

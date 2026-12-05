@@ -1,1 +1,241 @@
+<div align="center">
+
 # llm-pacer
+
+**Your AI coding agent doesn't need a faster model. It needs to wait its turn.**
+
+A zero-dependency local proxy that holds bursty LLM traffic in strict per-provider
+FIFO queues, paces it to your real RPM / TPM / RPD windows, and keeps streaming CLI
+sockets alive with SSE heartbeats — **without ever swapping your model**.
+
+[![CI](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml/badge.svg)](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#zero-dependencies)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+<img src="assets/demo.gif" alt="llm-pacer demo: five bursty streaming requests, queued in FIFO order with SSE heartbeats, ending with zero upstream 429s" width="880">
+
+</div>
+
+---
+
+## The problem
+
+Agentic CLIs issue bursts, not steady traffic. A single tool loop can fire five
+requests in two seconds: read the file, run the tests, patch, re-run, summarize.
+On free tiers and standard API tiers that burst hits the provider's requests-per-minute
+ceiling, the SDK retries with backoff, the retries collide with the next burst, and the
+run dies mid-refactor with `429 RESOURCE_EXHAUSTED` or `rate_limit_error`.
+
+The usual fixes are worse than the crash:
+
+- **Model fallbacks** silently downgrade your prompt to a weaker model, so the code
+  you get back is not the code you asked for.
+- **Fail-fast limiters** return a local `429` immediately instead of waiting, which
+  just moves the crash into your CLI.
+- **Retry storms** from multiple SDKs pile up on the same quota and make it worse.
+
+`llm-pacer` takes the third option: **queue, don't fail, don't downgrade.**
+
+## What it does
+
+| | |
+| :--- | :--- |
+| **Strict FIFO per provider lane** | Five concurrent agent requests enter one queue and leave in the order they arrived — no starvation, no reordering. |
+| **Sliding RPM / TPM / RPD pacing** | 60-second request and token windows plus a 24-hour request window, with a safety margin under the provider's hard limit. |
+| **SSE heartbeats while queued** | A stream that has to wait is answered with `200 OK` and `: llm-pacer-queue-heartbeat` comment frames, so CLI read timers never drop the socket. |
+| **429 cooldown, same model** | Upstream `429`/`503`/`529` pauses the whole lane using `Retry-After`, `retry-after-ms`, `x-ratelimit-reset-*` or Gemini's `retryDelay`, then replays the identical request. |
+| **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades pass through byte-for-byte. |
+| **Unlimited lanes** | Every provider gets its own queue and its own windows, so Groq traffic can never starve your Gemini quota. |
+
+## Try it in 10 seconds (no API key)
+
+```bash
+git clone https://github.com/ashtonfang1/llm-pacer
+cd llm-pacer
+
+python3 -m llm_pacer demo
+```
+
+The demo starts a local mock upstream, points one deliberately slow lane at it, and
+fires five streaming requests at the same instant. You are watching the real proxy:
+FIFO admission, heartbeats on the wire, and live lane telemetry — no keys, no network,
+no dependencies.
+
+```
+  req 0  HTTP/1.1 200 OK           0.43s
+  req 1  HTTP/1.1 200 OK           0.84s  heartbeats=1
+  req 4  HTTP/1.1 200 OK           2.09s  heartbeats=6
+    admitted=5  queued_events=4  upstream_429s=0  model_fallbacks=0
+```
+
+## Install
+
+```bash
+# run from a checkout (no install, no dependencies)
+python3 -m llm_pacer serve
+
+# or install the `llm-pacer` command
+pipx install git+https://github.com/ashtonfang1/llm-pacer
+# pip install .
+
+# or run the container (binds 0.0.0.0 inside the container)
+docker build -t llm-pacer . && docker run --rm -p 127.0.0.1:8787:8787 llm-pacer
+```
+
+Requires **Python 3.10+**. No third-party packages, ever — the whole proxy is stdlib
+`asyncio`, `http.client`, `ssl` and `unittest`.
+
+## Point your CLI at it
+
+```bash
+eval "$(llm-pacer env)"      # shell-safe exports for every provider
+llm-pacer env --cli codex    # raw config block for one CLI
+```
+
+```bash
+export ANTHROPIC_BASE_URL="http://127.0.0.1:8787"        # Claude Code, Anthropic SDKs
+export OPENAI_BASE_URL="http://127.0.0.1:8787/v1"        # Codex, Aider, Cline, OpenAI SDKs
+export OPENAI_MAX_RETRIES=0                               # let the queue do the waiting
+export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:8787"     # Gemini CLI
+```
+
+Ready-made blocks: `llm-pacer env --cli <opencode|codex|goose|aichat|mods|gemini|claude>`.
+
+| CLI pattern | Support | Mechanism |
+| :--- | :--- | :--- |
+| Env base-URL CLIs (Gemini CLI, Claude Code, Aider, Cline, llm, fabric) | Full pacing | `*_BASE_URL` exports |
+| Config-file agents (OpenCode, Codex v0.119+, Goose, AIChat, Mods) | Full pacing | `llm-pacer env --cli <name>` |
+| Multi-provider CLIs (Groq, OpenRouter, DeepSeek, Mistral, xAI, Ollama, vLLM) | Full pacing, isolated lanes | `/groq/v1`, `/openrouter/v1`, custom lanes |
+| Realtime / WebSocket CLIs (`/v1/realtime`) | Session + concurrency paced | `101 Switching Protocols` relay |
+| Hardcoded-endpoint CLIs (`HTTPS_PROXY` only) | Connection + concurrency paced | `HTTP CONNECT` tunnel (TLS stays encrypted) |
+
+## Routes
+
+Every provider gets a lane. Three ways to address one:
+
+```text
+http://127.0.0.1:8787/v1/chat/completions                 # built-in openai lane
+http://127.0.0.1:8787/groq/v1/chat/completions            # named lane (lazy built-in preset)
+http://127.0.0.1:8787/https://api.cerebras.ai/v1          # any host, no config needed
+```
+
+Built-in lazy presets: `openrouter`, `groq`, `deepseek`, `mistral`, `together`, `xai`,
+`fireworks`, `cerebras`, `perplexity`, `cohere`, `ollama` — plus unlimited custom lanes
+from JSON, env vars, or `X-Pacer-Lane` / `X-Pacer-Upstream` headers.
+
+**Path healing** is included, because real CLIs join URLs badly:
+
+```text
+/v1/v1/chat/completions          -> /v1/chat/completions
+/chat/completions                -> /v1/chat/completions
+/messages                        -> /v1/messages
+https://api.groq.com/openai/v1 + /v1/chat/completions -> /openai/v1/chat/completions
+https://open.bigmodel.cn/api/paas/v4 + /chat/completions -> /api/paas/v4/chat/completions
+```
+
+## Configure limits
+
+Limits are yours to set: what you put here is what the queue paces to. Defaults are
+conservative starting points, not guesses about your plan.
+
+```jsonc
+// pacer.config.json
+{
+  "port": 8787,
+  "heartbeat_interval_sec": 8.0,
+  "max_upstream_retries": 2,
+  "default_provider_limits": { "rpm": 30, "tpm": 100000, "rpd": 10000, "concurrency": 3 },
+  "providers": {
+    "gemini":    { "upstream_base_url": "https://generativelanguage.googleapis.com",
+                   "rpm": 15, "tpm": 250000, "rpd": 1500, "concurrency": 2 },
+    "anthropic": { "upstream_base_url": "https://api.anthropic.com",
+                   "rpm": 50, "tpm": 40000, "rpd": 10000, "concurrency": 3 },
+    "my-vllm":   { "upstream_base_url": "http://127.0.0.1:8000/v1",
+                   "rpm": 600, "tpm": 2000000, "rpd": 100000, "concurrency": 8 }
+  }
+}
+```
+
+```bash
+python3 -m llm_pacer serve --config pacer.config.json \
+  --upstream my-vllm=http://127.0.0.1:8000/v1 \
+  --set-rpm groq=25 --set-tpm openrouter=150000
+
+# or entirely from the environment
+export PACER_GROQ_RPM=25
+export PACER_MY_LANE_UPSTREAM=https://api.example.com/v1
+```
+
+## Watch the queue
+
+```bash
+llm-pacer status                      # pretty JSON from /_pacer/status
+curl -s localhost:8787/_pacer/health  # liveness
+```
+
+Each lane reports `queued`, `in_flight`, `rpm_used / rpm_effective_limit`,
+`tpm_used / tpm_effective_limit`, `rpd_used / rpd_limit`, `cooldown_remaining_sec`,
+and counters for admissions, queue-full rejections, timeouts and upstream `429`s.
+
+## How it works
+
+```text
+CLI / SDK ──▶ detect lane + wire format ──▶ per-provider FIFO queue
+                                                  │
+                        sliding RPM/TPM/RPD + concurrency gate
+                                                  │
+                          : heartbeat  (only while the request waits)
+                                                  ▼
+                     upstream (byte-for-byte pass-through, same model)
+                                                  │
+                     usage reconciled from the response into the TPM window
+```
+
+- **Detection** uses paths and headers, never `User-Agent` or CLI names, so new CLIs
+  work the day they ship.
+- **Reservation, then reconciliation**: a request reserves an estimated token budget,
+  and the actual `usage` from the response replaces it, so the TPM window converges on
+  reality instead of drifting.
+- **Cooldowns are lane-wide**: one upstream `429` benches the provider for everyone, so
+  a second CLI on the same key cannot hammer the wall behind your back.
+
+## Design rules (non-negotiable)
+
+1. **No model fallbacks.** A request either reaches the model you named or fails loudly.
+2. **No payload rewriting.** Thinking blocks, prompt caching, tool calls, multimodal
+   parts and unknown fields survive untouched.
+3. **No hidden local `429`s for burst traffic.** Waiting is the feature.
+4. **No third-party runtime dependencies.** `git clone` and run.
+
+## When not to use this
+
+`llm-pacer` is a pacer, not a gateway. It does not route between models, manage
+virtual keys, log prompts, or give you a dashboard — LiteLLM or Portkey are better
+fits for that. It does one thing: keep bursty single-model traffic inside a quota you
+already have.
+
+## Development
+
+```bash
+make test     # python3 -m unittest discover -s tests -v   (13 tests, no deps)
+make run      # serve with examples/pacer.config.json
+```
+
+The suite covers strict FIFO ordering, path healing, named and dynamic lanes, SSE
+heartbeats, `429` cooldown and retry, WebSocket upgrade relay, `CONNECT` tunnelling,
+SSRF blocking, on-demand lane creation, and the zero-key demo. CI runs it on
+Python 3.10, 3.11, 3.12 and 3.13.
+
+## Star this if…
+
+…you have ever watched a 40-minute refactor die on a `429`, and you would rather it
+waited ten seconds. Stars are how the next person with that problem finds this.
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+non-negotiables and the quick start.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

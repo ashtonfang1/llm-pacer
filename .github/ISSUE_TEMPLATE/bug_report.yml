@@ -1,0 +1,49 @@
+name: Bug report
+description: Something crashed, hung, leaked a header, or hit the upstream when it should have queued.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Never paste API keys — redact `Authorization` and `x-api-key`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The failure, plus what you expected instead.
+      placeholder: Claude Code got a 429 after three tool calls instead of waiting in the queue.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: The command or CLI you pointed at the proxy, and the raw request if you have it.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Lane configuration
+      description: Your `pacer.config.json` providers block and any `PACER_*` env vars (secrets removed).
+      render: json
+  - type: textarea
+    id: status
+    attributes:
+      label: Telemetry and logs
+      description: Output of `llm-pacer status` and the proxy log lines around the failure.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: llm-pacer version
+      description: Output of `llm-pacer --version`, and your Python version.
+      placeholder: llm-pacer 0.2.0 / Python 3.12.3
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: macOS 15.1, Ubuntu 24.04, Windows 11 + WSL2
