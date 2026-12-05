@@ -39,7 +39,7 @@ First public release.
 - **`llm-pacer env --cli <name>`** config templates for OpenCode, Codex, Goose, AIChat,
   Mods, Gemini CLI and Claude Code.
 - **`/_pacer/health`** and **`/_pacer/status`** telemetry endpoints.
-- CI on Python 3.10–3.13 with a zero-dependency test suite (20 tests).
+- CI on Python 3.10–3.13 with a zero-dependency test suite (`tests/`).
 
 ### Changed
 

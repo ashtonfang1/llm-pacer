@@ -34,6 +34,33 @@ from llm_pacer.proxy import PacerProxyServer
 logging.getLogger("asyncio").setLevel(logging.ERROR)
 
 
+class _CaptureWriter:
+    """Minimal StreamWriter stand-in that records what the proxy would send."""
+
+    def __init__(self) -> None:
+        self.data = b""
+        self.closed = False
+
+    def write(self, chunk: bytes) -> None:
+        self.data += chunk
+
+    async def drain(self) -> None:
+        return None
+
+    def is_closing(self) -> bool:
+        return self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+    async def wait_closed(self) -> None:
+        return None
+
+
+class _StubProfile:
+    wire_format = "openai"
+
+
 class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
     """Simulates Gemini, Anthropic, OpenAI, Groq (/openai/v1), OpenRouter (/api/v1), and WebSockets."""
 
@@ -572,6 +599,21 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(lane.snapshot()["in_flight"], 0)
 
+    async def test_abandoned_request_never_writes_a_second_status_line(self) -> None:
+        profile = _StubProfile()
+        reason = RuntimeError("gone")
+
+        fresh = _CaptureWriter()
+        await self.proxy._send_abandoned_response(fresh, profile, False, reason)
+        self.assertTrue(fresh.data.startswith(b"HTTP/1.1 499"), fresh.data[:80])
+        self.assertFalse(fresh.closed, "the handler owns the close, not this helper")
+
+        # The queue heartbeat already committed a 200 preamble: only an SSE event may follow.
+        streaming = _CaptureWriter()
+        await self.proxy._send_abandoned_response(streaming, profile, True, reason)
+        self.assertNotIn(b"HTTP/1.1", streaming.data)
+        self.assertTrue(streaming.data.startswith(b"data: "), streaming.data[:80])
+
     async def test_failed_heartbeat_does_not_wedge_the_lane(self) -> None:
         lane = ProviderLane(
             name="heartbeat",
@@ -640,7 +682,7 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
                 sock.sendall(headers)
                 return int(sock.recv(64).split(b" ")[1])
 
-        for value, expected in ((b"banana", 400), (b"-5", 400), (b"1099511627776", 413)):
+        for value, expected in ((b"banana", 400), (b"-5", 400), (b"-1099511627776", 400), (b"1099511627776", 413)):
             raw = (
                 b"POST /chat/completions HTTP/1.1\r\n"
                 b"Host: 127.0.0.1\r\n"

@@ -354,6 +354,8 @@ class PacerProxyServer:
                     size = int(size_line.split(b";", 1)[0].strip(), 16)
                 except ValueError as exc:
                     raise BadRequestError("Malformed chunk size in request body.") from exc
+                if size < 0:
+                    raise BadRequestError("Negative chunk size in request body.")
                 if sum(len(chunk) for chunk in chunks) + size > MAX_REQUEST_BODY_BYTES:
                     raise BadRequestError(
                         f"Chunked request body exceeds the {MAX_REQUEST_BODY_BYTES} byte limit.",
@@ -577,7 +579,7 @@ class PacerProxyServer:
             if not watcher.cancelled():
                 watcher.exception()  # retrieve it so asyncio stops logging a reset
             await self._return_slot(acquire_task, lane)
-            raise ClientDisconnectedError("Client disconnected while waiting for a slot.")
+            raise ClientDisconnectedError("it hung up while waiting for a slot")
 
         watcher.cancel()
         try:
@@ -589,7 +591,7 @@ class PacerProxyServer:
 
         if reader.at_eof():
             await lane.release(lease, actual_tokens=0)
-            raise ClientDisconnectedError("Client closed as the lane granted a slot.")
+            raise ClientDisconnectedError("it closed as the lane granted a slot")
         return lease
 
     async def _return_slot(self, acquire_task: asyncio.Task, lane: ProviderLane) -> None:
@@ -638,7 +640,9 @@ class PacerProxyServer:
                 lease = await self._acquire_slot(lane, profile, reader, heartbeat_cb)
             except ClientDisconnectedError as gone:
                 logger.debug("Client left before %s admitted it: %s", profile.provider, gone)
-                await self._send_client_closed(writer, gone)
+                await self._send_abandoned_response(
+                    writer, profile, sse_headers_committed, gone
+                )
                 return
             except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError) as q_err:
                 await self._send_provider_error(
@@ -919,22 +923,28 @@ class PacerProxyServer:
         writer.write("".join(lines).encode("latin-1") + body)
         await writer.drain()
 
-    async def _send_client_closed(self, writer: asyncio.StreamWriter, reason: Exception) -> None:
-        """Tell a half-closed client why its queued request was not dispatched.
+    async def _send_abandoned_response(
+        self,
+        writer: asyncio.StreamWriter,
+        profile: RequestProfile,
+        sse_headers_committed: bool,
+        reason: Exception,
+    ) -> None:
+        """Answer a request abandoned before dispatch, however far it got.
 
+        If the queue heartbeat already put the SSE preamble on the wire, a second
+        status line would corrupt the response, so only an SSE error event can follow.
         Best effort: a fully closed socket raises here, which is expected.
         """
+        message = f"Client disconnected while queued: {reason}"
+        payload = {"error": {"message": message, "type": "client_closed_request"}}
         try:
-            await self._send_json(
-                writer,
-                499,
-                {
-                    "error": {
-                        "message": f"Client disconnected while queued ({reason}).",
-                        "type": "client_closed_request",
-                    }
-                },
-            )
+            if sse_headers_committed:
+                await self._write_sse_error_event(
+                    writer, profile.wire_format, 499, json.dumps(payload).encode("utf-8")
+                )
+            else:
+                await self._send_json(writer, 499, payload)
         except Exception:
             pass
 
