@@ -2,9 +2,6 @@
 
 :root {
   --bg: #06080b;
-  --bg-2: #080b10;
-  --panel: #0c1119;
-  --panel-2: #101725;
   --line: rgba(255, 255, 255, 0.085);
   --line-strong: rgba(255, 255, 255, 0.16);
   --text: #e9eff8;
@@ -473,7 +470,6 @@ code {
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: step;
 }
 
 .step {
