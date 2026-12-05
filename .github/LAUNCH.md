@@ -1,34 +1,30 @@
 # Launch kit
 
 Everything in the repository is done: code, tests, README, demo GIF, CI, release
-workflow. Four settings live in **your** GitHub account and cannot be changed by a
-push, so they are listed here with the exact steps. Everything else is copy-paste
-launch material.
+workflow. The repository settings that a `git push` cannot carry are set too. What is
+left needs your browser, plus the launch posts below.
 
 ---
 
-## 1. The four settings
+## 1. Repository setup
 
-**(a), (c) and (d) have `gh` one-liners; (b) and pinning are web-only.**
+### Already live (2026-12-05)
 
-If `gh` is new to you, run `gh auth login` once, and use the web paths below if you
-would rather not install it at all.
+- **Description** — the one-line pitch under the repo name.
+- **12 topics** — `rate-limiting`, `rate-limiter`, `llm`, `ai-agents`, `claude-code`,
+  `codex`, `gemini-cli`, `openai`, `anthropic`, `proxy`, `python`, `developer-tools`.
+  These are what GitHub search and the topic pages index.
+- **`v0.2.0` tag** at `edf25c4`, with a published release carrying the sdist and wheel.
+  A tag created through the API does not fire the `push` event, so `release.yml` did
+  not run for it; the assets were built from the tag by
+  [`release-assets.yml`](workflows/release-assets.yml) instead.
+- **Discussions** on, with GitHub's default categories (Announcements, General,
+  Ideas, Polls, Q&A, Show and tell).
+- **Delete branch on merge** on, so merged contributor branches do not pile up.
+- **Starred from your account**, so the repo shows up in your followers' activity
+  feed rather than starting at zero.
 
-### a) Description and topics — 30 seconds
-
-The description is the line under the repo name; topics are what GitHub search and
-topic pages index. Both are empty right now.
-
-```bash
-gh repo edit ashtonfang1/llm-pacer \
-  --description "Zero-dependency local rate-limit proxy for AI CLIs (Claude Code, Codex, Gemini CLI): strict FIFO queue, SSE keep-alives, no 429 storms." \
-  --add-topic rate-limiting,rate-limiter,llm,ai-agents,claude-code,codex,gemini-cli,openai,anthropic,proxy,python,developer-tools
-```
-
-Without `gh`: **Settings → General → Description**, then the ⚙️ next to **About** on
-the repo page for topics.
-
-### b) Social preview — 1 minute, web only
+### (a) Social preview — 1 minute, web only
 
 GitHub has no API for this one.
 
@@ -38,46 +34,27 @@ GitHub has no API for this one.
 This is the image X, Slack, Discord and iMessage show when someone pastes a link to
 the repo. Without it they show a generic avatar. (Hacker News renders no previews.)
 
-### c) First release — 1 minute
+### (b) Pin the repository — 10 seconds, web only
 
-The tag is the trigger; do **not** create the release by hand.
+Profile page → **Customize your pins** → tick `llm-pacer`. Free visibility from every
+profile visit.
 
-```bash
-git tag -a v0.2.0 -m "llm-pacer v0.2.0"   # skip if your clone already has the tag
-git push origin v0.2.0
-```
-
-No terminal? **GitHub Desktop → History → right-click the commit → Create Tag… →
-name it `v0.2.0` → Push origin.** That is a real tag push, so the workflow runs.
-(Do not use the web "draft a release" form instead: a tag created that way does not
-fire the `push` event, so you would get a release with no built files attached.)
-
-`.github/workflows/release.yml` then runs the full test suite, builds the sdist and
-wheel, and publishes the GitHub release with generated notes and both artifacts
-attached. This path was verified locally with the same recipe (`python -m build` →
-`llm_pacer-0.2.0.tar.gz` + `llm_pacer-0.2.0-py3-none-any.whl`, the wheel installs, and
-`llm-pacer --version` reports 0.2.0). Check the Actions tab afterwards; if the run
-fails, the build output is the first thing to look at. Confirm it worked with
-`gh release view v0.2.0`.
-
-Why it matters: a Releases entry, a downloadable version, a version badge in the
-sidebar, and "v0.2.0" in the repo header instead of "no releases".
-
-### d) Discussions — 10 seconds, optional
+### (c) Re-running or changing any of it
 
 ```bash
-gh repo edit ashtonfang1/llm-pacer --enable-discussions
+gh repo edit ashtonfang1/llm-pacer \
+  --description "Zero-dependency local rate-limit proxy for AI CLIs (Claude Code, Codex, Gemini CLI): strict FIFO queue, SSE keep-alives, no 429 storms." \
+  --add-topic rate-limiting,rate-limiter,llm,ai-agents,claude-code,codex,gemini-cli,openai,anthropic,proxy,python,developer-tools \
+  --enable-discussions
+
+gh release view v0.2.0 --json assets --jq '.assets[].name'   # expect the .tar.gz and the .whl
 ```
 
-Or **Settings → Features → tick Discussions**. Then post a "Show your setup"
-thread: questions get somewhere to go that is not the issue tracker.
-
-### e) Check that a–d took effect
-
-```bash
-gh api repos/ashtonfang1/llm-pacer --jq '{description, topics, has_discussions}'  # after a and d
-gh release view v0.2.0                                                             # after c
-```
+For future releases the normal path still applies: push a `v*` tag and
+`release.yml` tests, builds and publishes with generated notes. If a tag or release
+is created through the API or the web instead, run
+`gh workflow run release-assets.yml -f tag=v<version>` afterwards to attach the
+files.
 
 ---
 
@@ -164,12 +141,11 @@ Feedback welcome — especially if your CLI sends something it does not pace wel
 
 ## 3. First-hour checklist
 
-- [ ] Repo pinned to your profile (profile page → **Customize your pins**) — free
-      visibility from every profile visit
-- [ ] Description + topics set
-- [ ] Social preview uploaded
-- [ ] `v0.2.0` tag pushed, release job green
-- [ ] Discussions on
+- [x] Description + topics set
+- [x] `v0.2.0` tag pushed, release published with artifacts attached
+- [x] Discussions on
+- [x] Starred from your own account
+- [ ] Social preview uploaded (web only)
+- [ ] Repo pinned to your profile (web only)
 - [ ] Show HN posted, first comment posted, replies monitored
 - [ ] X post with the GIF
-- [ ] Star the repo from your own account (it shows in your followers' feeds)

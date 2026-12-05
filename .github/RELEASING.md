@@ -4,19 +4,21 @@ Maintainer runbook. The [`Release`](workflows/release.yml) workflow runs the tes
 suite, builds the sdist and wheel, and attaches both to a GitHub release whenever a
 `v*` tag is pushed.
 
-## Repository metadata (one-time)
+## Repository metadata
 
-These are not stored in the repo, so they are the steps a fresh clone cannot do:
+Set on 2026-12-05: description, 12 topics, Discussions on, and
+`delete_branch_on_merge`. These live in the repository settings rather than the
+tree, so a fresh clone does not carry them. To re-apply or change them:
 
 ```bash
 gh repo edit ashtonfang1/llm-pacer \
-  --description "Patient FIFO rate-limit queue + SSE heartbeats for Gemini CLI, Claude Code, Codex and any OpenAI-compatible CLI. Zero dependencies, zero model fallbacks." \
-  --homepage "https://github.com/ashtonfang1/llm-pacer" \
-  --add-topic llm,rate-limiting,proxy,gemini-cli,claude-code,codex,aider,openai,anthropic,openrouter,groq,ollama,python,asyncio,sse
+  --description "Zero-dependency local rate-limit proxy for AI CLIs (Claude Code, Codex, Gemini CLI): strict FIFO queue, SSE keep-alives, no 429 storms." \
+  --add-topic rate-limiting,rate-limiter,llm,ai-agents,claude-code,codex,gemini-cli,openai,anthropic,proxy,python,developer-tools \
+  --enable-discussions
 ```
 
-Then **Settings → General → Social preview** and upload `assets/social-preview.png`.
-Optionally enable **Discussions** and pin the repository on the profile.
+Still web-only (no API): **Settings → General → Social preview** and upload
+`assets/social-preview.png`, and pinning the repository on the profile page.
 
 ## Cut a release
 
@@ -27,6 +29,22 @@ git push origin v0.2.0        # triggers .github/workflows/release.yml
 
 Check that the workflow turned green and that the release page lists
 `llm_pacer-<version>.tar.gz` and `llm_pacer-<version>-py3-none-any.whl`.
+
+### Attaching assets to a release that already exists
+
+A tag or release created through the API or the web does **not** fire the `push`
+event, so `release.yml` never runs. [`Release assets`](workflows/release-assets.yml)
+rebuilds the artifacts from the tagged source and attaches them, which is also the
+repair path if an upload half-failed:
+
+```bash
+gh workflow run release-assets.yml -f tag=v0.2.0
+gh run list --workflow release-assets.yml --limit 1
+gh release view v0.2.0 --json assets --jq '.assets[].name'
+```
+
+It checks out the tag rather than the default branch, so the files always match the
+released commit even when `main` has moved on.
 
 ## PyPI (optional, one-time setup required)
 
