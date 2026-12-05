@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from typing import Optional
 
@@ -168,11 +169,11 @@ async def _fetch_status(port: int) -> dict:
     return json.loads(payload.decode("utf-8"))
 
 
-def _print_intro(upstream_port: int, requests: int, rpm: int) -> None:
+def _print_intro(upstream_port: int, requests: int, rpm: int, heartbeat_sec: float) -> None:
     print("llm-pacer demo - no API keys, no dependencies, no model fallbacks")
     print()
     print(f"  lane      demo -> http://127.0.0.1:{upstream_port}/v1 (mock upstream)")
-    print(f"  limits    {rpm} rpm - concurrency 1 - 0.25s heartbeat interval")
+    print(f"  limits    {rpm} rpm - concurrency 1 - {heartbeat_sec}s heartbeat interval")
     print(f"  burst     {requests} streaming requests fired at the same instant")
     print()
 
@@ -207,7 +208,7 @@ async def run_demo(requests: int = 5) -> int:
     await proxy.start()
     port = proxy.bound_port
 
-    _print_intro(upstream.port, requests, rpm)
+    _print_intro(upstream.port, requests, rpm, cfg.heartbeat_interval_sec)
 
     results: "asyncio.Queue[tuple[int, str, float, int]]" = asyncio.Queue()
     tasks = [
@@ -216,7 +217,13 @@ async def run_demo(requests: int = 5) -> int:
 
     try:
         for _ in range(requests):
-            index, status, elapsed, heartbeats = await results.get()
+            try:
+                index, status, elapsed, heartbeats = await asyncio.wait_for(
+                    results.get(), timeout=60.0
+                )
+            except asyncio.TimeoutError:
+                print("  demo timed out waiting for a response", file=sys.stderr)
+                return 1
             beat_note = f"  heartbeats={heartbeats}" if heartbeats else ""
             print(f"  req {index}  {status:<24} {elapsed:5.2f}s{beat_note}")
 

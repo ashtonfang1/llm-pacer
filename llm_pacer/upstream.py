@@ -6,6 +6,7 @@ import http.client
 import ipaddress
 import random
 import re
+import socket
 import ssl
 from dataclasses import dataclass
 from typing import Dict, Iterator, List, Tuple
@@ -75,9 +76,15 @@ class UpstreamResponse:
     _resp: http.client.HTTPResponse
 
     def iter_chunks(self, chunk_size: int = 4096) -> Iterator[bytes]:
+        """Yield bytes as they arrive.
+
+        `read(n)` would block until n bytes accumulate, which delays every SSE frame
+        until a 4 KiB buffer fills. `read1(n)` returns after a single socket read, so a
+        token reaches the CLI when the provider emits it.
+        """
         try:
             while True:
-                chunk = self._resp.read(chunk_size)
+                chunk = self._resp.read1(chunk_size)
                 if not chunk:
                     break
                 yield chunk
@@ -95,6 +102,20 @@ class UpstreamResponse:
             self._conn.close()
         except Exception:
             pass
+
+    def abort(self) -> None:
+        """Wake a reader thread blocked on this response and drop the connection."""
+        try:
+            sock = getattr(self._conn, "sock", None)
+            if sock is not None:
+                sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            self._resp.close()
+        except Exception:
+            pass
+        self.close()
 
 
 def open_upstream_request(

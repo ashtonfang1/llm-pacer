@@ -10,7 +10,7 @@ sockets alive with SSE heartbeats — **without ever swapping your model**.
 
 [![CI](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml/badge.svg)](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Dependencies: none](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#zero-dependencies)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#design-rules-non-negotiable)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
@@ -46,7 +46,7 @@ The usual fixes are worse than the crash:
 | **Sliding RPM / TPM / RPD pacing** | 60-second request and token windows plus a 24-hour request window, with a safety margin under the provider's hard limit. |
 | **SSE heartbeats while queued** | A stream that has to wait is answered with `200 OK` and `: llm-pacer-queue-heartbeat` comment frames, so CLI read timers never drop the socket. |
 | **429 cooldown, same model** | Upstream `429`/`503`/`529` pauses the whole lane using `Retry-After`, `retry-after-ms`, `x-ratelimit-reset-*` or Gemini's `retryDelay`, then replays the identical request. |
-| **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades pass through byte-for-byte. |
+| **Zero payload rewriting** | Native Gemini `/v1beta` and `/v1beta/openai`, Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON, and WebSocket upgrades are forwarded unchanged — only hop-by-hop headers are rebuilt. |
 | **Unlimited lanes** | Every provider gets its own queue and its own windows, so Groq traffic can never starve your Gemini quota. |
 
 ## Try it in 10 seconds (no API key)
@@ -118,8 +118,13 @@ Every provider gets a lane. Three ways to address one:
 ```text
 http://127.0.0.1:8787/v1/chat/completions                 # built-in openai lane
 http://127.0.0.1:8787/groq/v1/chat/completions            # named lane (lazy built-in preset)
+http://127.0.0.1:8787/v1beta/openai/chat/completions      # Gemini's OpenAI-compatible endpoint
 http://127.0.0.1:8787/https://api.cerebras.ai/v1          # any host, no config needed
 ```
+
+That third route matters if your CLI only speaks OpenAI: it reaches Gemini's
+OpenAI-compatible API while being paced against the **gemini** lane's quota, not the
+OpenAI one.
 
 Built-in lazy presets: `openrouter`, `groq`, `deepseek`, `mistral`, `together`, `xai`,
 `fireworks`, `cerebras`, `perplexity`, `cohere`, `ollama` — plus unlimited custom lanes
@@ -219,14 +224,16 @@ already have.
 ## Development
 
 ```bash
-make test     # python3 -m unittest discover -s tests -v   (13 tests, no deps)
+make test     # python3 -m unittest discover -s tests -v   (16 tests, no deps)
 make run      # serve with examples/pacer.config.json
 ```
 
 The suite covers strict FIFO ordering, path healing, named and dynamic lanes, SSE
 heartbeats, `429` cooldown and retry, WebSocket upgrade relay, `CONNECT` tunnelling,
-SSRF blocking, on-demand lane creation, and the zero-key demo. CI runs it on
-Python 3.10, 3.11, 3.12 and 3.13.
+SSRF blocking, on-demand lane creation, first-byte streaming latency (a plain `read()`
+buffers every SSE frame until 4 KiB arrive; the test fails in 1.5 s if that regresses),
+client-disconnect slot release, and the zero-key demo. CI runs it on Python 3.10,
+3.11, 3.12 and 3.13.
 
 ## Star this if…
 

@@ -325,7 +325,11 @@ def detect_and_profile_request(
             wire_format = "openai"
     else:
         # Native root protocol auto-detection
-        if (m_gemini or "x-goog-api-key" in lower_headers) and not is_gemini_openai_compat:
+        if collapsed_path.startswith(("/v1beta/openai", "/v1/openai")):
+            # Gemini's OpenAI-compatible endpoint: OpenAI wire format, Gemini quota.
+            lane = "gemini"
+            wire_format = "openai"
+        elif (m_gemini or "x-goog-api-key" in lower_headers) and not is_gemini_openai_compat:
             lane = "gemini"
             wire_format = "gemini"
         elif (

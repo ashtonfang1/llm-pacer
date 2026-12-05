@@ -18,9 +18,11 @@ First public release.
 - **Lane-wide `429` / `503` / `529` cooldown** parsed from `Retry-After`,
   `retry-after-ms`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and Gemini's
   JSON `retryDelay`, replaying the identical request without changing models.
-- **Native protocol pass-through**: Google Gemini (`/v1beta/models/*`, `/v1beta/openai`),
-  Anthropic `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON
-  streams, and WebSocket upgrades.
+- **Native protocol pass-through**: Google Gemini (`/v1beta/models/*`), Anthropic
+  `/v1/messages`, OpenAI `/v1/chat/completions` and `/v1/responses`, NDJSON streams, and
+  WebSocket upgrades.
+- **`/v1beta/openai` routing**: Gemini's OpenAI-compatible endpoint is served by the
+  `gemini` lane, so OpenAI-only CLIs pace against Gemini quota instead of OpenAI's.
 - **Unlimited named lanes** from JSON, CLI flags (`--upstream`, `--set-rpm`, `--set-tpm`)
   or `PACER_<NAME>_*` environment variables, plus lazy presets for OpenRouter, Groq,
   DeepSeek, Mistral, Together, xAI, Fireworks, Cerebras, Perplexity, Cohere and Ollama.
@@ -37,10 +39,14 @@ First public release.
 - **`llm-pacer env --cli <name>`** config templates for OpenCode, Codex, Goose, AIChat,
   Mods, Gemini CLI and Claude Code.
 - **`/_pacer/health`** and **`/_pacer/status`** telemetry endpoints.
-- CI on Python 3.10–3.13 with a zero-dependency test suite (13 tests).
+- CI on Python 3.10–3.13 with a zero-dependency test suite (16 tests).
 
 ### Fixed
 
+- **Streamed responses were buffered.** Reading the upstream with `read(4096)` held SSE
+  frames until a 4 KiB block filled or the stream ended, which made token-by-token CLIs
+  appear to hang. Frames are now forwarded as they arrive, with a test that fails if the
+  buffering returns.
 - A client disconnect during a streamed response could leave the upstream reader thread
   blocked on a full queue; it now stops promptly and the request is released.
 - JSON error responses advertised `HTTP/1.1 <code> Error` instead of the correct reason

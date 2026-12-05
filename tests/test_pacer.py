@@ -90,6 +90,22 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(err)
             return
 
+        # 0. Deliberately slow SSE stream: first chunk now, rest after a pause.
+        # Proves the proxy forwards frames as they arrive instead of buffering them.
+        if "slow=1" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"first-chunk"}}]}\n\n')
+            self.wfile.flush()
+            time.sleep(1.5)
+            self.wfile.write(
+                b'data: {"choices":[{"delta":{"content":"last-chunk"}}],'
+                b'"usage":{"total_tokens":7}}\n\n'
+            )
+            self.wfile.flush()
+            return
+
         # 1. Gemini SSE stream
         if "streamGenerateContent" in self.path:
             self.send_response(200)
@@ -139,10 +155,11 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
             return
 
         # 3. Strict path validation for Groq (/openai/v1/chat/completions) & OpenRouter (/api/v1/chat/completions)
-        if self.path in (
+        if self.path.split("?")[0] in (
             "/v1/chat/completions",
             "/openai/v1/chat/completions",
             "/api/v1/chat/completions",
+            "/v1beta/openai/chat/completions",
             "/v1/responses",
         ):
             resp = json.dumps(
@@ -492,6 +509,112 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
 
         raw = await asyncio.to_thread(connect_metadata)
         self.assertIn(b"403", raw.split(b"\r\n", 1)[0])
+
+
+class TestStreamingAndDisconnect(unittest.IsolatedAsyncioTestCase):
+    """The product's central promise: frames reach the CLI as the provider emits them."""
+
+    async def asyncSetUp(self) -> None:
+        _MockUpstreamHandler.fail_first_429_count = 0
+        _MockUpstreamHandler.recorded_paths.clear()
+        self.upstream = _ThreadedHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
+        self.upstream_port = self.upstream.server_address[1]
+        threading.Thread(target=self.upstream.serve_forever, daemon=True).start()
+        base_url = f"http://127.0.0.1:{self.upstream_port}"
+        self.cfg = PacerConfig(
+            host="127.0.0.1",
+            port=0,
+            providers={
+                "openai": ProviderLimits(
+                    upstream_base_url=base_url, rpm=60, tpm=500_000, rpd=500, concurrency=1
+                ),
+                "gemini": ProviderLimits(
+                    upstream_base_url=base_url, rpm=60, tpm=500_000, rpd=500, concurrency=1
+                ),
+            },
+        )
+        self.proxy = PacerProxyServer(self.cfg)
+        await self.proxy.start()
+        self.proxy_url = f"http://127.0.0.1:{self.proxy.bound_port}"
+
+    async def asyncTearDown(self) -> None:
+        await self.proxy.close()
+        self.upstream.shutdown()
+        self.upstream.server_close()
+
+    async def test_first_chunk_reaches_client_before_upstream_finishes(self) -> None:
+        def stream() -> tuple[float, bytes, bytes]:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/chat/completions?slow=1",
+                data=b'{"model":"gpt-5","stream":true}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            started = time.monotonic()
+            with urllib.request.urlopen(req, timeout=10.0) as resp:
+                first = resp.readline()
+                elapsed = time.monotonic() - started
+                rest = resp.read()
+            return elapsed, first, rest
+
+        elapsed, first, rest = await asyncio.to_thread(stream)
+        self.assertIn(b"first-chunk", first)
+        self.assertIn(b"last-chunk", rest)
+        self.assertLess(
+            elapsed,
+            0.8,
+            "first SSE chunk must reach the client immediately, not after the stream ends",
+        )
+
+    async def test_client_disconnect_releases_the_lane_promptly(self) -> None:
+        lane = self.proxy.lanes["openai"]
+
+        def start_and_abandon() -> bytes:
+            with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:
+                body = b'{"model":"gpt-5","stream":true}'
+                sock.sendall(
+                    b"POST /chat/completions?slow=1 HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Content-Type: application/json\r\n"
+                    + f"Content-Length: {len(body)}\r\n".encode("latin-1")
+                    + b"Connection: close\r\n\r\n"
+                    + body
+                )
+                buf = b""
+                while b"first-chunk" not in buf:
+                    chunk = sock.recv(1024)
+                    if not chunk:
+                        break
+                    buf += chunk
+                return buf
+
+        raw = await asyncio.to_thread(start_and_abandon)
+        self.assertIn(b"first-chunk", raw)
+
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline and lane.snapshot()["in_flight"] > 0:
+            await asyncio.sleep(0.05)
+        self.assertEqual(
+            lane.snapshot()["in_flight"],
+            0,
+            "the concurrency slot must be released once the client disconnects",
+        )
+
+    async def test_gemini_openai_compat_path_uses_the_gemini_lane(self) -> None:
+        def post() -> dict:
+            req = urllib.request.Request(
+                f"{self.proxy_url}/v1beta/openai/chat/completions",
+                data=b'{"model":"gemini-2.5-flash"}',
+                headers={"Content-Type": "application/json", "Authorization": "Bearer test"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        res = await asyncio.to_thread(post)
+        self.assertEqual(res["seen_path"], "/v1beta/openai/chat/completions")
+        self.assertEqual(self.proxy.lanes["gemini"].snapshot()["tpm_used"], 15)
+        self.assertEqual(self.proxy.lanes["openai"].snapshot()["tpm_used"], 0)
 
 
 class TestLaneResolution(unittest.IsolatedAsyncioTestCase):

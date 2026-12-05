@@ -678,14 +678,16 @@ class PacerProxyServer:
                 await writer.drain()
         finally:
             stop.set()
-            # Free any blocked producer so the reader thread can observe `stop` and exit.
+            # Wake the reader thread even if it is parked inside a socket read, so the
+            # lane's concurrency slot is released as soon as the client goes away.
+            upstream_resp.abort()
             while True:
                 try:
                     q.get_nowait()
                 except asyncio.QueueEmpty:
                     break
             try:
-                await asyncio.wait_for(pump_task, timeout=10.0)
+                await asyncio.wait_for(pump_task, timeout=5.0)
             except asyncio.TimeoutError:
                 logger.debug("Upstream reader thread did not finish in time; abandoning it.")
             tracker.flush()
