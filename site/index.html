@@ -85,8 +85,11 @@
 <span class="t-dim"># mock upstream · five bursty streams · no API key</span>
 <span class="t-ok">req 1</span>  <span class="t-dim">200 OK</span>   <span class="t-num">0.43s</span>
 <span class="t-ok">req 2</span>  <span class="t-dim">200 OK</span>   <span class="t-num">0.84s</span>  <span class="t-heart">♥ 1</span>
+<span class="t-ok">req 3</span>  <span class="t-dim">200 OK</span>   <span class="t-num">1.26s</span>  <span class="t-heart">♥ 3</span>
+<span class="t-ok">req 4</span>  <span class="t-dim">200 OK</span>   <span class="t-num">1.68s</span>  <span class="t-heart">♥ 5</span>
 <span class="t-ok">req 5</span>  <span class="t-dim">200 OK</span>   <span class="t-num">2.09s</span>  <span class="t-heart">♥ 6</span>
-<span class="t-dim">admitted=5  queued=4  upstream_429s=</span><span class="t-ok">0</span>  <span class="t-dim">fallbacks=</span><span class="t-ok">0</span></code></pre>
+<span class="t-dim">admitted=5  queued_events=4</span>
+<span class="t-dim">upstream_429s=</span><span class="t-ok">0</span>  <span class="t-dim">model_fallbacks=</span><span class="t-ok">0</span></code></pre>
         </figure>
         <p class="hero-note">Five streams, one FIFO queue, zero upstream 429s — before you have configured anything.</p>
       </div>

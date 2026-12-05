@@ -224,7 +224,7 @@ code {
   display: grid;
   grid-template-columns: 1.04fr 0.96fr;
   gap: clamp(32px, 5vw, 64px);
-  align-items: center;
+  align-items: start;
 }
 
 .eyebrow {
