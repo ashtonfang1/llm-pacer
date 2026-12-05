@@ -30,8 +30,8 @@ GitHub has no API for this one.
 **Settings → General → Social preview → Edit → upload `assets/social-preview.png`**
 (1280×640, already in the repo).
 
-This is the image X, Slack, Discord, iMessage and Hacker News comments show when
-someone links the repo. Without it they show a generic avatar.
+This is the image X, Slack, Discord and iMessage show when someone pastes a link to
+the repo. Without it they show a generic avatar. (Hacker News renders no previews.)
 
 ### c) First release — 1 minute
 
@@ -42,20 +42,36 @@ git tag -a v0.2.0 -m "llm-pacer v0.2.0"   # skip if your clone already has the t
 git push origin v0.2.0
 ```
 
+No terminal? **Releases → Draft a new release → Choose a tag → type `v0.2.0` →
+Create new tag on publish.** The workflow then attaches the built files to that
+release. (GitHub Desktop: History → right-click the commit → Create Tag… → Push.)
+
 `.github/workflows/release.yml` then runs the full test suite, builds the sdist and
 wheel, and publishes the GitHub release with generated notes and both artifacts
 attached. This path was verified locally with the same recipe (`python -m build` →
 `llm_pacer-0.2.0.tar.gz` + `llm_pacer-0.2.0-py3-none-any.whl`, the wheel installs, and
 `llm-pacer --version` reports 0.2.0). Check the Actions tab afterwards; if the run
-fails, the build output is the first thing to look at.
+fails, the build output is the first thing to look at. Confirm it worked with
+`gh release view v0.2.0`.
 
 Why it matters: a Releases entry, a downloadable version, a version badge in the
 sidebar, and "v0.2.0" in the repo header instead of "no releases".
 
 ### d) Discussions — 10 seconds, optional
 
-**Settings → Features → tick Discussions**, then post a "Show your setup" thread.
-Gives questions somewhere to go that is not the issue tracker.
+```bash
+gh repo edit ashtonfang1/llm-pacer --enable-discussions
+```
+
+Or **Settings → Features → tick Discussions**. Then post a "Show your setup"
+thread: questions get somewhere to go that is not the issue tracker.
+
+### e) Check that a–d took effect
+
+```bash
+gh api repos/ashtonfang1/llm-pacer --jq '{description, topics, has_discussions}'
+gh release view v0.2.0
+```
 
 ---
 
@@ -81,9 +97,11 @@ them bursts, all three start getting 429s, and a 40-minute refactor dies at minu
 request.
 
 llm-pacer is a localhost HTTP proxy: it queues requests FIFO per provider, keeps
-the SSE connection warm with heartbeat comments while they wait, honours the
-upstream's Retry-After, and learns the real limit from X-RateLimit headers. It
-never routes to a different model, never rewrites the payload, and has zero
+the SSE connection warm with heartbeat comments while they wait, and when the
+provider does push back it pauses that whole lane for exactly as long as the
+provider asked (Retry-After, retry-after-ms, x-ratelimit-reset-*, or Gemini's
+retryDelay) and replays the same request instead of retrying into the same wall.
+It never routes to a different model, never rewrites the payload, and has zero
 third-party dependencies (it is stdlib + asyncio, so `git clone` is the install).
 
 `llm-pacer demo` runs a fake upstream and a burst of requests, so you can watch
@@ -118,9 +136,10 @@ Running two or three agent CLIs at once means they share one quota. One burst an
 everything fails with 429, usually at the worst moment.
 
 llm-pacer sits on localhost and does one thing: per-provider FIFO queue + pacing
-inside your real limit, with SSE heartbeats so the client does not time out while
-it waits. It reads Retry-After and the X-RateLimit headers, so it converges on the
-limit you actually have rather than a number you guessed.
+inside a limit you set, with SSE heartbeats so the client does not time out while
+it waits. When the provider pushes back anyway, it parks that lane for exactly as
+long as the provider asked (Retry-After or the reset headers) and replays the same
+request, instead of hammering retries.
 
 What it deliberately does not do: route between models, rewrite payloads, log
 prompts, or add a dashboard.
@@ -135,6 +154,8 @@ Feedback welcome — especially if your CLI sends something it does not pace wel
 
 ## 3. First-hour checklist
 
+- [ ] Repo pinned to your profile (profile page → **Customize your pins**) — free
+      visibility from every profile visit
 - [ ] Description + topics set
 - [ ] Social preview uploaded
 - [ ] `v0.2.0` tag pushed, release job green
