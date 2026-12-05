@@ -973,6 +973,10 @@ details p {
   .shot { max-width: 720px; }
 }
 
+@media (min-width: 1021px) and (max-width: 1120px) {
+  .terminal pre { font-size: 0.78rem; }
+}
+
 @media (min-width: 641px) and (max-width: 1020px) {
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -981,7 +985,6 @@ details p {
   html { scroll-padding-top: 130px; }
   .nav-links { display: none; }
   .nav-cta { margin-left: auto; }
-  .grid-3 { grid-template-columns: 1fr; }
   .cta-inner { flex-direction: column; align-items: flex-start; }
   .mobile-nav {
     display: flex;
@@ -1009,6 +1012,7 @@ details p {
   body { font-size: 16px; }
   .wrap { width: min(100% - 32px, var(--max)); }
   .steps { grid-template-columns: 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
   .sim-body { grid-template-columns: 1fr; }
   .sim-gate { flex-direction: row; padding: 0 0.5rem; }
   .gate-line { width: auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent); }
