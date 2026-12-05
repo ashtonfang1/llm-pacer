@@ -1,8 +1,8 @@
 # Launch kit
 
 Everything in the repository is done: code, tests, README, demo GIF, CI, release
-workflow. The repository settings that a `git push` cannot carry are set too. What is
-left needs your browser, plus the launch posts below.
+workflow. The repository settings that a `git push` cannot carry are set too. Two
+steps still need your browser; the launch posts are below.
 
 ---
 
@@ -18,11 +18,15 @@ left needs your browser, plus the launch posts below.
   A tag created through the API does not fire the `push` event, so `release.yml` did
   not run for it; the assets were built from the tag by
   [`release-assets.yml`](workflows/release-assets.yml) instead.
-- **Discussions** on, with GitHub's default categories (Announcements, General,
-  Ideas, Polls, Q&A, Show and tell).
+- **Discussions** on with GitHub's default categories, and
+  [Discussion #1](https://github.com/ashtonfang1/llm-pacer/discussions/1) ("Start here:
+  what are you pacing?") already posted in General, so the tab is not empty on day
+  one. It will need replies.
 - **Delete branch on merge** on, so merged contributor branches do not pile up.
-- **Starred from your account**, so the repo shows up in your followers' activity
-  feed rather than starting at zero.
+- **Wiki and Projects off** — both were empty, and an empty tab is a dead end for a
+  visitor who clicks it.
+- **Starred from your account**, so the repository does not open at zero stars; the
+  stargazers page shows that star is yours.
 
 ### (a) Social preview — 1 minute, web only
 
@@ -39,22 +43,14 @@ the repo. Without it they show a generic avatar. (Hacker News renders no preview
 Profile page → **Customize your pins** → tick `llm-pacer`. Free visibility from every
 profile visit.
 
-### (c) Re-running or changing any of it
+### (c) Maintenance — only if you want to change something
 
-```bash
-gh repo edit ashtonfang1/llm-pacer \
-  --description "Zero-dependency local rate-limit proxy for AI CLIs (Claude Code, Codex, Gemini CLI): strict FIFO queue, SSE keep-alives, no 429 storms." \
-  --add-topic rate-limiting,rate-limiter,llm,ai-agents,claude-code,codex,gemini-cli,openai,anthropic,proxy,python,developer-tools \
-  --enable-discussions
-
-gh release view v0.2.0 --json assets --jq '.assets[].name'   # expect the .tar.gz and the .whl
-```
-
-For future releases the normal path still applies: push a `v*` tag and
-`release.yml` tests, builds and publishes with generated notes. If a tag or release
-is created through the API or the web instead, run
-`gh workflow run release-assets.yml -f tag=v<version>` afterwards to attach the
-files.
+Changing a setting or cutting a release is covered once, in
+[`.github/RELEASING.md`](RELEASING.md), so there is a single copy to keep correct.
+In short: push a `v*` tag and `release.yml` tests, builds and publishes with
+generated notes; if the tag or release is made through the API or the web instead,
+run `gh workflow run release-assets.yml -f tag=v<version>` afterwards to attach the
+files. Every `gh` one-liner here assumes `gh auth login` has been run once.
 
 ---
 
@@ -144,8 +140,10 @@ Feedback welcome — especially if your CLI sends something it does not pace wel
 - [x] Description + topics set
 - [x] `v0.2.0` tag pushed, release published with artifacts attached
 - [x] Discussions on
+- [x] Discussion #1 seeded
 - [x] Starred from your own account
 - [ ] Social preview uploaded (web only)
 - [ ] Repo pinned to your profile (web only)
 - [ ] Show HN posted, first comment posted, replies monitored
 - [ ] X post with the GIF
+- [ ] Replies watched on Discussion #1 during launch day

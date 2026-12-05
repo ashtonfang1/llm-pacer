@@ -6,9 +6,10 @@ suite, builds the sdist and wheel, and attaches both to a GitHub release wheneve
 
 ## Repository metadata
 
-Set on 2026-12-05: description, 12 topics, Discussions on, and
-`delete_branch_on_merge`. These live in the repository settings rather than the
-tree, so a fresh clone does not carry them. To re-apply or change them:
+Set on 2026-12-05: description, 12 topics, Discussions on, Wiki and Projects off,
+and `delete_branch_on_merge`. These live in the repository settings rather than the
+tree, so a fresh clone does not carry them. If `gh` is not authenticated yet, run
+`gh auth login` first. To re-apply or change them:
 
 ```bash
 gh repo edit ashtonfang1/llm-pacer \
@@ -17,14 +18,18 @@ gh repo edit ashtonfang1/llm-pacer \
   --enable-discussions
 ```
 
+Wiki and Projects are toggled under **Settings → Features**, not by `gh repo edit`.
+
 Still web-only (no API): **Settings → General → Social preview** and upload
 `assets/social-preview.png`, and pinning the repository on the profile page.
 
 ## Cut a release
 
 ```bash
-git tag -a v0.2.0 -m "llm-pacer v0.2.0"
-git push origin v0.2.0        # triggers .github/workflows/release.yml
+VERSION=0.2.1                               # the next version
+
+git tag -a "v$VERSION" -m "llm-pacer v$VERSION"
+git push origin "v$VERSION"                 # triggers .github/workflows/release.yml
 ```
 
 Check that the workflow turned green and that the release page lists
