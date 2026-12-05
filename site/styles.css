@@ -1033,6 +1033,9 @@ details p {
   /* keep the request rows aligned on phones: the protocol token is the only
      part that does not change between rows */
   .t-proto { display: none; }
+  /* the repo address is short enough to stay on one line at this size, and a
+     URL broken across two lines reads like a typo */
+  .repo-row code { font-size: 0.72rem; padding: 0.42rem 0.6rem; white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
