@@ -7,7 +7,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -129,6 +129,10 @@ def _parse_bool(val: str, default: bool = True) -> bool:
     return default
 
 
+def _parse_prefixes(raw: str) -> List[str]:
+    return [prefix.strip() for prefix in raw.split(",") if prefix.strip()]
+
+
 @dataclass
 class PacerConfig:
     """Global proxy, custom provider lanes, and dynamic upstream pacing configuration."""
@@ -143,10 +147,15 @@ class PacerConfig:
     upstream_timeout_sec: float = 180.0
     allow_dynamic_upstreams: bool = True
     allow_connect_tunnel: bool = True
-    # Give each distinct static API key its own lane. The first key a provider sees
-    # keeps the provider lane, so single-key setups are unchanged; additional keys
-    # get isolated windows and cooldowns instead of inheriting the first key's 429.
+    # Give each distinct static API key its own lane. The first credential class a
+    # provider sees keeps the provider lane, so single-key setups are unchanged;
+    # additional keys get isolated windows and cooldowns instead of inheriting 429s.
     lane_by_key: bool = True
+    # Cap for sibling key lanes; the provider's base lane does not count. Shared
+    # traffic still gets one lane at the cap so it never inherits a static key's day.
+    max_key_lanes: int = 256
+    # Extra token prefixes that mark opaque rotating credentials as shared.
+    shared_token_prefixes: List[str] = field(default_factory=list)
     default_provider_limits: ProviderLimits = field(
         default_factory=lambda: ProviderLimits(
             upstream_base_url="",
@@ -275,6 +284,10 @@ class PacerConfig:
             allow_dynamic_upstreams=_parse_bool(os.getenv("PACER_ALLOW_DYNAMIC_UPSTREAMS", "true"), True),
             allow_connect_tunnel=_parse_bool(os.getenv("PACER_ALLOW_CONNECT_TUNNEL", "true"), True),
             lane_by_key=_parse_bool(os.getenv("PACER_LANE_BY_KEY", "true"), True),
+            max_key_lanes=int(os.getenv("PACER_MAX_KEY_LANES", "256")),
+            shared_token_prefixes=_parse_prefixes(
+                os.getenv("PACER_SHARED_TOKEN_PREFIXES", "")
+            ),
         )
 
     @classmethod
@@ -293,11 +306,21 @@ class PacerConfig:
             "allow_dynamic_upstreams",
             "allow_connect_tunnel",
             "lane_by_key",
+            "max_key_lanes",
+            "shared_token_prefixes",
         ):
             if key in raw:
                 value = raw[key]
                 if key in ("allow_dynamic_upstreams", "allow_connect_tunnel", "lane_by_key"):
                     value = _parse_bool(value, True) if isinstance(value, str) else bool(value)
+                elif key == "max_key_lanes":
+                    value = int(value)
+                elif key == "shared_token_prefixes":
+                    value = (
+                        _parse_prefixes(value)
+                        if isinstance(value, str)
+                        else [str(prefix) for prefix in value]
+                    )
                 setattr(cfg, key, value)
 
         if "default_provider_limits" in raw and isinstance(raw["default_provider_limits"], dict):

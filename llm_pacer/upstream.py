@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from .credentials import CREDENTIAL_OVERRIDE_HEADER
 from .providers import join_upstream_path
 
 HOP_BY_HOP_HEADERS = {
@@ -31,7 +32,7 @@ INTERNAL_PACER_HEADERS = {
     "x-pacer-upstream",
     "x-pacer-lane",
     "x-pacer-provider",
-    "x-pacer-credential",
+    CREDENTIAL_OVERRIDE_HEADER,
 }
 
 _BLOCKED_METADATA_HOSTS = {

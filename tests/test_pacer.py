@@ -29,12 +29,12 @@ from llm_pacer.providers import (
     detect_and_profile_request,
     join_upstream_path,
 )
+from llm_pacer.proxy import PacerProxyServer
 
 
 def _fp(headers: dict, query: str = ""):
     """Fingerprint a static credential exactly as the classifier does."""
     return classify_credential(headers, query).fingerprint
-from llm_pacer.proxy import PacerProxyServer
 
 # IsolatedAsyncioTestCase enables asyncio debug mode, which logs every slow callback.
 # Keep CI output readable while still failing loudly on real errors.
@@ -405,10 +405,28 @@ class TestRoutingAndPathNormalization(unittest.TestCase):
         self.assertEqual(
             classify_credential({**masked, "X-Pacer-Credential": "none"}).kind, "none"
         )
+        # A named source that is absent must not fall back to another credential.
+        self.assertEqual(
+            classify_credential(
+                {"Authorization": "Bearer sk-static", "X-Pacer-Credential": "x-api-key"}
+            ).kind,
+            "none",
+        )
 
     def test_lane_by_key_config_sources(self) -> None:
-        with patch.dict(os.environ, {"PACER_LANE_BY_KEY": "0"}, clear=False):
-            self.assertFalse(PacerConfig.default().lane_by_key)
+        with patch.dict(
+            os.environ,
+            {
+                "PACER_LANE_BY_KEY": "0",
+                "PACER_MAX_KEY_LANES": "7",
+                "PACER_SHARED_TOKEN_PREFIXES": "opaque-, AQ.",
+            },
+            clear=False,
+        ):
+            cfg = PacerConfig.default()
+            self.assertFalse(cfg.lane_by_key)
+            self.assertEqual(cfg.max_key_lanes, 7)
+            self.assertEqual(cfg.shared_token_prefixes, ["opaque-", "AQ."])
 
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "pacer.json")
@@ -416,8 +434,16 @@ class TestRoutingAndPathNormalization(unittest.TestCase):
                 json.dump({"lane_by_key": "false"}, handle)
             self.assertFalse(PacerConfig.from_file(path).lane_by_key)
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump({"lane_by_key": True}, handle)
-            self.assertTrue(PacerConfig.from_file(path).lane_by_key)
+                json.dump(
+                    {
+                        "max_key_lanes": 9,
+                        "shared_token_prefixes": ["sess_"],
+                    },
+                    handle,
+                )
+            cfg = PacerConfig.from_file(path)
+            self.assertEqual(cfg.max_key_lanes, 9)
+            self.assertEqual(cfg.shared_token_prefixes, ["sess_"])
 
     def test_stream_usage_tracker(self) -> None:
         tracker = StreamUsageTracker("anthropic")
@@ -1196,6 +1222,16 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"keyring#{beta_fp}", self.proxy.lanes)
         self.assertEqual(_MockUpstreamHandler.recorded_headers[-1].get("authorization"), "Bearer gw-beta")
 
+    async def test_configured_shared_prefix_prevents_lane_churn(self) -> None:
+        self.proxy.config.shared_token_prefixes = ["opaque-"]
+        for token in ("opaque-one", "opaque-two", "opaque-three"):
+            payload = await asyncio.to_thread(
+                self._post_headers, {"Authorization": f"Bearer {token}"}
+            )
+            self.assertIn("choices", payload)
+        self.assertEqual(self.proxy.lanes["openai"].credential, SHARED)
+        self.assertFalse([name for name in self.proxy.lanes if "#" in name])
+
     async def test_rotating_oauth_tokens_share_the_provider_lane(self) -> None:
         lanes = []
         for token in (
@@ -1275,6 +1311,29 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"openai [{key_fp}]", body)
         self.assertNotIn("sk-limit", body)
 
+    async def test_child_lane_local_429_names_its_key(self) -> None:
+        await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer sk-alpha"}
+        )
+        beta_fp = _fp({"Authorization": "Bearer sk-beta"})
+        beta_lane, _ = await self.proxy._resolve_lane_and_limits(
+            self._profile("sk-beta")
+        )
+        self.assertEqual(beta_lane.credential, beta_fp)
+        beta_lane.effective_rpd = 1
+
+        await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer sk-beta"}
+        )
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            await asyncio.to_thread(
+                self._post_headers, {"Authorization": "Bearer sk-beta"}
+            )
+        body = caught.exception.read().decode("utf-8")
+        self.assertEqual(caught.exception.code, 429)
+        self.assertIn(f"openai [{beta_fp}]", body)
+        self.assertNotIn("sk-beta", body)
+
     async def test_oauth_first_then_static_gets_a_key_lane(self) -> None:
         base = self.proxy.lanes["openai"]
         base.effective_rpd = 1
@@ -1336,30 +1395,50 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
         self.assertIn("openai#shared", self.proxy.lanes)
 
     async def test_cap_is_visible_in_status(self) -> None:
-        with patch("llm_pacer.proxy.MAX_DYNAMIC_LANES", len(self.proxy.lanes)):
-            await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
-            await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.proxy.config.max_key_lanes = 0
+        await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+        await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
         self.assertTrue(self.proxy._lane_cap_warned)
         status = json.loads(await asyncio.to_thread(self._get_status))
         self.assertEqual(status["lane_by_key"], True)
+        self.assertEqual(status["max_key_lanes"], 0)
         self.assertTrue(status["key_lane_cap_reached"])
 
     async def test_shared_lane_is_created_at_the_lane_cap(self) -> None:
         alpha_fp = _fp({"Authorization": "Bearer sk-alpha"})
-        with patch("llm_pacer.proxy.MAX_DYNAMIC_LANES", len(self.proxy.lanes)):
-            await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
-            shared, _ = await self.proxy._resolve_lane_and_limits(
-                self._profile("ya29.session")
-            )
-            # A new static key still falls back to the provider lane at the cap.
-            fallback, _ = await self.proxy._resolve_lane_and_limits(
-                self._profile("sk-beta")
-            )
+        self.proxy.config.max_key_lanes = 0
+        await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+        shared, _ = await self.proxy._resolve_lane_and_limits(
+            self._profile("ya29.session")
+        )
+        # A new static key still falls back to the provider lane at the cap.
+        fallback, _ = await self.proxy._resolve_lane_and_limits(
+            self._profile("sk-beta")
+        )
         self.assertEqual(shared.name, "openai")
         self.assertEqual(shared.credential, SHARED)
         self.assertIn("openai#shared", self.proxy.lanes)
         self.assertEqual(fallback.credential, alpha_fp)
         self.assertTrue(self.proxy._lane_cap_warned)
+
+    async def test_cap_fallback_shares_the_base_window(self) -> None:
+        self.proxy.config.max_key_lanes = 0
+        base = self.proxy.lanes["openai"]
+        base.effective_rpd = 1
+        alpha_fp = _fp({"Authorization": "Bearer sk-alpha"})
+
+        await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer sk-alpha"}
+        )
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            await asyncio.to_thread(
+                self._post_headers, {"Authorization": "Bearer sk-beta"}
+            )
+        body = caught.exception.read().decode("utf-8")
+        self.assertEqual(caught.exception.code, 429)
+        self.assertIn(f"openai [{alpha_fp}]", body)
+        status = json.loads(await asyncio.to_thread(self._get_status))
+        self.assertTrue(status["key_lane_cap_reached"])
 
     async def test_lane_by_key_can_be_disabled(self) -> None:
         self.cfg.lane_by_key = False
@@ -1369,9 +1448,9 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([name for name in self.proxy.lanes if "#" in name])
 
     async def test_lane_cap_falls_back_instead_of_erroring(self) -> None:
-        with patch("llm_pacer.proxy.MAX_DYNAMIC_LANES", len(self.proxy.lanes)):
-            alpha_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
-            beta_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.proxy.config.max_key_lanes = 0
+        alpha_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+        beta_lane, _ = await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
         self.assertIs(alpha_lane, beta_lane)
 
     async def test_auth_error_passes_through_without_retry_or_cooldown(self) -> None:

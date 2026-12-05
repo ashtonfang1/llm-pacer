@@ -167,19 +167,24 @@ gets a sibling shared lane, so it never inherits that key's exhausted day or its
 `429`. A JWT front door that injects the provider key in `x-api-key` is keyed by the
 injected key — the credential the upstream actually charges.
 
-For shapes detection cannot know, send an internal header (stripped before
-forwarding): `X-Pacer-Credential: shared` marks an opaque rotating token, `none` opts a
-request out of key lanes, and naming a source (`authorization`, `x-api-key`,
-`x-goog-api-key`, `api-key`, `query`) keys by that credential instead — useful when a
-static gateway key in `Authorization` hides the provider key the upstream charges.
+For opaque shapes detection cannot know, add a prefix to `shared_token_prefixes`
+(JSON list, or comma-separated `PACER_SHARED_TOKEN_PREFIXES`), or send an internal
+header stripped before forwarding: `X-Pacer-Credential: shared` marks one request's
+token as rotating, `none` treats it as keyless (the shared lane), and naming a source
+(`authorization`, `x-api-key`, `x-goog-api-key`, `api-key`, `query`) keys by that
+credential instead — useful when a static gateway key in `Authorization` hides the
+provider key the upstream charges. A named source that is absent is treated as
+keyless rather than falling back to a different credential.
 
 Set `lane_by_key` to `false` (`PACER_LANE_BY_KEY=0` or `--no-lane-by-key`) when several
 keys belong to one org-wide quota and should share a single window.
 
-If a process reaches its 256 keyed-lane cap, new static keys share the provider lane
-rather than erroring, but the shared lane is still created so session and keyless
-traffic keep their own window. `/_pacer/status` reports `key_lane_cap_reached: true` so
-the loss of static-key isolation is visible.
+Sibling key lanes count toward `max_key_lanes` (default 256; the provider's base lane
+does not count). At the cap, new static keys share the provider lane rather than
+erroring, but the shared lane is still created so session and keyless traffic keep
+their own window. Raise `max_key_lanes` for a larger key ring; `/_pacer/status` reports
+the cap and `key_lane_cap_reached: true` so the loss of static-key isolation is
+visible.
 
 **Pointing at a gateway.** If an app in front of your providers (LiteLLM, a key
 manager, a local router) exposes one OpenAI-compatible endpoint, give that app a lane
@@ -213,6 +218,8 @@ guesses about your plan.
 {
   "port": 8787,
   "lane_by_key": true,
+  "max_key_lanes": 256,
+  "shared_token_prefixes": [],
   "heartbeat_interval_sec": 8.0,
   "max_upstream_retries": 2,
   "default_provider_limits": { "rpm": 30, "tpm": 100000, "rpd": 10000, "concurrency": 3 },
@@ -237,6 +244,8 @@ python3 -m llm_pacer serve --config pacer.config.json \
 export PACER_GROQ_RPM=25
 export PACER_MY_LANE_UPSTREAM=https://api.example.com/v1
 export PACER_LANE_BY_KEY=0   # opt out: one shared window per provider
+export PACER_MAX_KEY_LANES=512
+export PACER_SHARED_TOKEN_PREFIXES="opaque-,AQ."  # extra rotating-token shapes
 ```
 
 ## Watch the queue
@@ -252,7 +261,7 @@ and counters for admissions, queue-full rejections, timeouts and upstream `429`s
 Keyed lanes also carry `credential`: `null` until used, a short salted fingerprint for
 a static key, or `"shared"` for rotating and keyless traffic, and `provider` includes
 the binding (`openai [<fp>]`) so a local `429` names the key. The payload also reports
-`lane_by_key` and `key_lane_cap_reached`.
+`lane_by_key`, `max_key_lanes` and `key_lane_cap_reached`.
 
 ## How it works
 

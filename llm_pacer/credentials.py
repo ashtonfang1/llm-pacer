@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Iterable, Optional
 from urllib.parse import parse_qs
 
 # Lane bindings. A lane is bound to the first credential class that uses it:
@@ -19,6 +19,9 @@ SHARED = "shared"
 # process, so a fingerprint cannot be matched against another run's /status output
 # and a leaked status cannot be dictionary-tested offline.
 _SALT = os.urandom(16)
+
+# One name for the override, shared with the header stripper in upstream.py.
+CREDENTIAL_OVERRIDE_HEADER = "x-pacer-credential"
 
 _AUTH_VALUE_SCHEMES = ("bearer", "token", "key", "apikey", "api-key")
 _STATIC_HEADERS = ("x-api-key", "x-goog-api-key", "api-key")
@@ -35,11 +38,12 @@ class Credential:
     fingerprint: Optional[str] = None
 
 
-def is_rotating_token(value: str) -> bool:
+def is_rotating_token(value: str, extra_prefixes: Iterable[str] = ()) -> bool:
     token = value.strip()
     if not token:
         return True
-    if token.lower().startswith(_ROTATING_PREFIXES):
+    prefixes = tuple(p.lower() for p in _ROTATING_PREFIXES + tuple(extra_prefixes))
+    if token.lower().startswith(prefixes):
         return True
     # A JWT is a short-lived session credential, not a long-lived API key.
     return token.startswith("eyJ") and token.count(".") >= 2
@@ -64,14 +68,16 @@ def _query_value(raw_query: str) -> str:
 
 
 def _static_from_headers(
-    lower_headers: Dict[str, str], raw_query: str
+    lower_headers: Dict[str, str],
+    raw_query: str,
+    extra_prefixes: Iterable[str] = (),
 ) -> Optional[Credential]:
     for name in _STATIC_HEADERS:
         value = lower_headers.get(name, "")
-        if value and not is_rotating_token(value):
+        if value and not is_rotating_token(value, extra_prefixes):
             return Credential(STATIC, fingerprint(value))
     value = _query_value(raw_query)
-    if value and not is_rotating_token(value):
+    if value and not is_rotating_token(value, extra_prefixes):
         return Credential(STATIC, fingerprint(value))
     return None
 
@@ -79,13 +85,15 @@ def _static_from_headers(
 def _forced_credential(
     lower_headers: Dict[str, str], raw_query: str
 ) -> Optional[Credential]:
-    """Honour an explicit `X-Pacer-Credential` override when its source has a value.
+    """Honour an explicit `X-Pacer-Credential` override.
 
-    `shared` marks an opaque rotating token, `none` opts a request out of key lanes,
+    `shared` marks an opaque rotating token, `none` treats the request as keyless,
     and a header/query name chooses which credential to key by when a gateway key in
-    `Authorization` masks the provider key the upstream actually charges.
+    `Authorization` masks the provider key the upstream actually charges. A named
+    source with no value is keyless too: falling back to a different credential would
+    bind the lane to something the caller explicitly did not choose.
     """
-    choice = lower_headers.get("x-pacer-credential", "").lower()
+    choice = lower_headers.get(CREDENTIAL_OVERRIDE_HEADER, "").lower()
     if not choice:
         return None
     if choice == "shared":
@@ -94,19 +102,21 @@ def _forced_credential(
         return Credential(NONE)
     if choice in _STATIC_HEADERS:
         value = lower_headers.get(choice, "")
-        return Credential(STATIC, fingerprint(value)) if value else None
+        return Credential(STATIC, fingerprint(value)) if value else Credential(NONE)
     if choice in ("key", "query"):
         value = _query_value(raw_query)
-        return Credential(STATIC, fingerprint(value)) if value else None
+        return Credential(STATIC, fingerprint(value)) if value else Credential(NONE)
     if choice in ("authorization", "bearer"):
         auth = lower_headers.get("authorization", "")
         value = auth.partition(" ")[2].strip() or auth
-        return Credential(STATIC, fingerprint(value)) if value else None
-    return None
+        return Credential(STATIC, fingerprint(value)) if value else Credential(NONE)
+    return Credential(NONE)
 
 
 def classify_credential(
-    headers: Dict[str, str], raw_query: str = ""
+    headers: Dict[str, str],
+    raw_query: str = "",
+    shared_token_prefixes: Iterable[str] = (),
 ) -> Credential:
     """Classify the credential a request carries without storing it.
 
@@ -134,9 +144,9 @@ def classify_credential(
 
         if lowered_scheme in _AUTH_VALUE_SCHEMES:
             value = rest.strip() if separator else ""
-            if value and not is_rotating_token(value):
+            if value and not is_rotating_token(value, shared_token_prefixes):
                 return Credential(STATIC, fingerprint(value))
-            injected = _static_from_headers(lower, raw_query)
+            injected = _static_from_headers(lower, raw_query, shared_token_prefixes)
             if injected is not None:
                 return injected
             return Credential(ROTATING if value else NONE)
@@ -147,12 +157,16 @@ def classify_credential(
 
         if not separator:
             # A bare credential with no scheme is a key, not a signature.
-            if not is_rotating_token(auth):
+            if not is_rotating_token(auth, shared_token_prefixes):
                 return Credential(STATIC, fingerprint(auth))
-            return _static_from_headers(lower, raw_query) or Credential(ROTATING)
+            return _static_from_headers(
+                lower, raw_query, shared_token_prefixes
+            ) or Credential(ROTATING)
 
         # AWS4-HMAC-SHA256, OAuth, Digest and friends sign every request.
-        return _static_from_headers(lower, raw_query) or Credential(ROTATING)
+        return _static_from_headers(
+            lower, raw_query, shared_token_prefixes
+        ) or Credential(ROTATING)
 
-    return _static_from_headers(lower, raw_query) or Credential(NONE)
+    return _static_from_headers(lower, raw_query, shared_token_prefixes) or Credential(NONE)
 

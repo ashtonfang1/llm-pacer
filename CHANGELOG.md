@@ -7,17 +7,18 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- **Key-aware lanes.** The first static API key a provider sees keeps the provider
-  lane; every additional key gets its own FIFO, RPM/TPM/RPD windows and `429` cooldown,
-  so a key manager or rotating key pool spends each key's quota and one key's `429`
-  cannot stall another. OAuth tokens, JWTs and signed `Authorization` schemes (SigV4,
-  OAuth1) share one sibling `shared` lane instead of churning a lane per signature, and
-  they never inherit a static key's exhausted window. `X-Pacer-Credential` marks an
-  opaque rotating token as `shared` or chooses which credential to key by, and the
-  shared lane is still created at the lane cap. Local `429` messages and `/status`
-  name the bound key; credentials are forwarded byte for byte and appear in
-  `/_pacer/status` only as a short, salted fingerprint. Opt out with
-  `lane_by_key: false` or `PACER_LANE_BY_KEY=0`.
+- **Key-aware lanes.** The first credential class a provider sees keeps the provider
+  lane; every additional static key gets its own FIFO, RPM/TPM/RPD windows and `429`
+  cooldown, so a key manager or rotating key pool spends each key's quota and one
+  key's `429` cannot stall another. OAuth tokens, JWTs and signed `Authorization`
+  schemes (SigV4, OAuth1) share one sibling `shared` lane instead of churning a lane
+  per signature, and they never inherit a static key's exhausted window. Extra opaque
+  token prefixes come from `shared_token_prefixes` / `PACER_SHARED_TOKEN_PREFIXES`, or
+  one request can say `X-Pacer-Credential: shared` or choose which credential to key
+  by. `max_key_lanes` caps sibling key lanes; the shared lane is still created at the
+  cap. Local `429` messages and `/status` name the bound key; credentials are forwarded
+  byte for byte and appear in `/_pacer/status` only as a short, salted fingerprint.
+  Opt out with `lane_by_key: false` or `PACER_LANE_BY_KEY=0`.
 - **`--lane-by-key` / `--no-lane-by-key`** on `llm-pacer serve`.
 
 ## [0.2.0] — 2026-12-05

@@ -272,7 +272,7 @@ class PacerProxyServer:
             lane_name = f"{lane.name}#{binding}"
             sibling = self.lanes.get(lane_name)
             if sibling is None:
-                at_cap = len(self.lanes) >= MAX_DYNAMIC_LANES
+                at_cap = self._key_lane_count() >= self.config.max_key_lanes
                 # The shared lane is the safety valve: even at the cap it is created,
                 # so session/keyless traffic never inherits a static key's window.
                 if at_cap and binding != SHARED:
@@ -285,6 +285,9 @@ class PacerProxyServer:
             sibling.ensure_started()
             return sibling, limits
 
+    def _key_lane_count(self) -> int:
+        return sum(1 for name in self.lanes if "#" in name)
+
     def _warn_lane_cap(self) -> None:
         if self._lane_cap_warned:
             return
@@ -292,7 +295,7 @@ class PacerProxyServer:
         logger.warning(
             "Key-lane cap (%d) reached; new static keys share provider lanes and "
             "shared traffic keeps its own (see key_lane_cap_reached in /_pacer/status).",
-            MAX_DYNAMIC_LANES,
+            self.config.max_key_lanes,
         )
 
     async def _handle_client(
@@ -346,6 +349,7 @@ class PacerProxyServer:
                         "version": __version__,
                         "uptime_sec": round(time.time() - self.started_at, 1),
                         "lane_by_key": self.config.lane_by_key,
+                        "max_key_lanes": self.config.max_key_lanes,
                         "key_lane_cap_reached": self._lane_cap_warned,
                         "lanes": {
                             name: {
@@ -366,6 +370,7 @@ class PacerProxyServer:
                 body,
                 known_lanes=self.config.providers.keys(),
                 lane_wire_formats=lane_wf,
+                shared_token_prefixes=tuple(self.config.shared_token_prefixes),
             )
 
             if profile.is_websocket:
@@ -748,8 +753,8 @@ class PacerProxyServer:
                             base_backoff_sec=self.config.base_backoff_sec,
                         )
                         logger.warning(
-                            "[%s] Upstream returned %d on attempt %d/%d; cooling lane for %.2fs",
-                            profile.provider,
+                            "%s Upstream returned %d on attempt %d/%d; cooling lane for %.2fs",
+                            lane.label,
                             upstream_resp.status,
                             attempt + 1,
                             self.config.max_upstream_retries + 1,

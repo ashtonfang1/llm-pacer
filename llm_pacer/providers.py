@@ -219,6 +219,7 @@ def detect_and_profile_request(
     body: bytes,
     known_lanes: Optional[Iterable[str]] = None,
     lane_wire_formats: Optional[Dict[str, str]] = None,
+    shared_token_prefixes: Optional[Iterable[str]] = None,
 ) -> RequestProfile:
     """Detect target provider lane and wire protocol without rewriting request payloads."""
     lower_headers = {k.lower(): v for k, v in headers.items()}
@@ -381,7 +382,9 @@ def detect_and_profile_request(
         wire_format=wire_format,
         dynamic_upstream_url=dynamic_upstream_url,
         is_websocket=is_websocket,
-        credential=classify_credential(headers, raw_query),
+        credential=classify_credential(
+            headers, raw_query, shared_token_prefixes or ()
+        ),
     )
 
 
