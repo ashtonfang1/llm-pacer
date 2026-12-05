@@ -145,10 +145,10 @@ https://open.bigmodel.cn/api/paas/v4 + /chat/completions -> /api/paas/v4/chat/co
 ## Keys, key managers and aggregators
 
 llm-pacer never reads, validates, stores or rewrites your credentials. `Authorization`
-(Bearer, Token, Key and custom schemes such as Basic), `x-api-key`, `x-goog-api-key`,
-`api-key` and Gemini's `?key=` parameter are forwarded upstream exactly as received, so
-a CLI whose key comes from a key manager works unchanged. A request with no credential
-is never rejected; it uses the provider lane.
+(Bearer, Token, Key, Basic), `x-api-key`, `x-goog-api-key`, `api-key` and Gemini's
+`?key=` parameter are forwarded upstream exactly as received, so a CLI whose key comes
+from a key manager works unchanged. A request with no credential is never rejected; it
+uses the shared lane.
 
 **One key or a key ring.** The first static key a provider sees owns that provider
 lane, so a normal single-key setup has exactly the queues, names and metrics it always
@@ -158,12 +158,21 @@ key spends its own quota, and a `429` on one key cannot bench traffic on another
 `/status` payload shows a short, salted fingerprint per keyed lane, never the key
 itself, and fingerprints cannot be correlated across runs.
 
-Rotating OAuth tokens (`ya29.*`, `sk-ant-oat*`, and JWT-shaped session tokens) stay on
-the provider lane: they map to one account quota, and handing out a fresh window on
-every refresh would defeat the pacer.
+**Static keys vs session credentials.** Only long-lived keys claim a lane of their own.
+OAuth tokens (`ya29.*`, `sk-ant-oat*`), JWTs and signed `Authorization` schemes (AWS
+SigV4, OAuth1, Digest) change on every request; they share one `shared` lane instead of
+creating a lane per signature, because a fresh window per refresh would defeat the
+pacer. If a static key already owns the provider lane, rotating and keyless traffic
+gets a sibling shared lane, so it never inherits that key's exhausted day or its
+`429`. A JWT front door that injects the provider key in `x-api-key` is keyed by the
+injected key — the credential the upstream actually charges.
 
 Set `lane_by_key` to `false` (`PACER_LANE_BY_KEY=0` or `--no-lane-by-key`) when several
 keys belong to one org-wide quota and should share a single window.
+
+If a process reaches its 256 keyed-lane cap, new credentials share the provider lane
+rather than erroring, and `/_pacer/status` reports `key_lane_cap_reached: true` so the
+loss of isolation is visible.
 
 **Pointing at a gateway.** If an app in front of your providers (LiteLLM, a key
 manager, a local router) exposes one OpenAI-compatible endpoint, give that app a lane
@@ -233,6 +242,9 @@ curl -s localhost:8787/_pacer/health  # liveness
 Each lane reports `queued`, `in_flight`, `rpm_used / rpm_effective_limit`,
 `tpm_used / tpm_effective_limit`, `rpd_used / rpd_limit`, `cooldown_remaining_sec`,
 and counters for admissions, queue-full rejections, timeouts and upstream `429`s.
+Keyed lanes also carry `credential`: `null` until used, a short salted fingerprint for
+a static key, or `"shared"` for rotating and keyless traffic. The payload also reports
+`lane_by_key` and `key_lane_cap_reached`.
 
 ## How it works
 
@@ -270,9 +282,10 @@ The claims above are pinned by tests that fail when the behaviour regresses:
 - **Abandoned requests** — a client that hangs up while still queued is never dispatched
   upstream, and its concurrency slot is returned rather than leaked.
 - **Key isolation** — two keys on one provider hold independent concurrency slots and
-  cooldowns, and a `401` from a revoked key is passed through without a retry or a lane
-  cooldown. Credentials reach the upstream byte for byte; the status payload never
-  contains one.
+  cooldowns, session/keyless traffic cannot inherit a static key's exhausted window,
+  and a `401` from a revoked key is passed through without a retry or a lane cooldown.
+  Signed requests (SigV4, OAuth1) never create lanes. Credentials reach the upstream
+  byte for byte; the status payload never contains one.
 
 ## Design rules (non-negotiable)
 

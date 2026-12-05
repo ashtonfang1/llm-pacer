@@ -23,9 +23,15 @@ from unittest.mock import patch
 from llm_pacer.cli import render_cli_snippet
 from llm_pacer.config import PacerConfig, ProviderLimits
 from llm_pacer.limiter import ProviderLane
+from llm_pacer.credentials import (
+    ROTATING,
+    SHARED,
+    STATIC,
+    classify_credential,
+    credential_fingerprint,
+)
 from llm_pacer.providers import (
     StreamUsageTracker,
-    credential_fingerprint,
     detect_and_profile_request,
     join_upstream_path,
 )
@@ -356,9 +362,31 @@ class TestRoutingAndPathNormalization(unittest.TestCase):
         # Short-lived session tokens stay on the shared provider lane.
         self.assertIsNone(fp({"Authorization": "Bearer ya29.google-oauth"}))
         self.assertIsNone(fp({"Authorization": "Bearer sk-ant-oat01-claude-oauth"}))
-        self.assertIsNone(fp({"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"}))
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"
+        self.assertIsNone(fp({"Authorization": f"Bearer {jwt}"}))
+        # Signed schemes change on every request and must never create a lane.
+        self.assertIsNone(fp({"Authorization": "AWS4-HMAC-SHA256 Credential=x, Signature=y"}))
+        self.assertIsNone(fp({"Authorization": 'OAuth oauth_consumer_key="x", oauth_signature="y"'}))
+        # A JWT front door with an injected provider key still keys by the key.
+        self.assertEqual(
+            fp({"Authorization": f"Bearer {jwt}", "x-api-key": "sk-injected"}),
+            fp({"x-api-key": "sk-injected"}),
+        )
+        self.assertEqual(len(fp({"Authorization": "Basic dXNlcjpwYXNz"}) or ""), 8)
         self.assertIsNone(fp({}))
         self.assertNotIn("sk-a", fp({"Authorization": "Bearer sk-a"}) or "")
+
+    def test_classifier_distinguishes_static_and_rotating_credentials(self) -> None:
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"
+        static = classify_credential({"Authorization": f"Bearer {jwt}", "x-api-key": "sk-provider"})
+        self.assertEqual(static.kind, STATIC)
+        self.assertEqual(static.fingerprint, credential_fingerprint({"x-api-key": "sk-provider"}))
+        signed = classify_credential(
+            {"Authorization": "AWS4-HMAC-SHA256 Credential=x, Signature=y"}
+        )
+        self.assertEqual(signed.kind, ROTATING)
+        self.assertIsNone(signed.fingerprint)
+        self.assertEqual(classify_credential({}).kind, "none")
 
     def test_lane_by_key_config_sources(self) -> None:
         with patch.dict(os.environ, {"PACER_LANE_BY_KEY": "0"}, clear=False):
@@ -1002,6 +1030,16 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         return detect_and_profile_request("POST", path, headers, b'{"model":"gpt-4o"}')
 
+    def _post_headers(self, headers: dict) -> dict:
+        req = urllib.request.Request(
+            f"{self.proxy_url}/chat/completions",
+            data=b'{"model":"gpt-5"}',
+            headers={"Content-Type": "application/json", **headers},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
     def _post(self, key_header: str, key: str, query: str = "") -> dict:
         req = urllib.request.Request(
             f"{self.proxy_url}/chat/completions{query}",
@@ -1152,12 +1190,65 @@ class TestKeyAwareLanes(unittest.IsolatedAsyncioTestCase):
             lanes.append(lane)
         self.assertTrue(all(lane is lanes[0] for lane in lanes))
         self.assertEqual(lanes[0].name, "openai")
-        self.assertIsNone(lanes[0].credential)
+        self.assertEqual(lanes[0].credential, SHARED)
 
     async def test_keyless_request_stays_on_the_provider_lane(self) -> None:
         lane, _ = await self.proxy._resolve_lane_and_limits(self._profile(""))
         self.assertEqual(lane.name, "openai")
-        self.assertIsNone(lane.credential)
+        self.assertEqual(lane.credential, SHARED)
+
+    async def test_signed_auth_does_not_churn_lanes(self) -> None:
+        def call(signature: str) -> dict:
+            return self._post_headers(
+                {
+                    "Authorization": "AWS4-HMAC-SHA256 Credential=AKIA/20261205, "
+                    f"Signature={signature}"
+                }
+            )
+
+        await asyncio.to_thread(call, "first")
+        await asyncio.to_thread(call, "second")
+        self.assertEqual(self.proxy.lanes["openai"].credential, SHARED)
+        self.assertFalse([name for name in self.proxy.lanes if "#" in name])
+        self.assertIn("choices", await asyncio.to_thread(call, "third"))
+
+    async def test_oauth_after_a_static_key_gets_its_own_window(self) -> None:
+        base = self.proxy.lanes["openai"]
+        base.effective_rpd = 1
+
+        first = await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer sk-static"}
+        )
+        self.assertIn("choices", first)
+        # The base lane's day is now spent. A session token must not inherit that 429.
+        oauth = await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer ya29.session"}
+        )
+        self.assertIn("choices", oauth)
+        self.assertIn("openai#shared", self.proxy.lanes)
+        self.assertEqual(base.snapshot()["rpd_used"], 1)
+        self.assertEqual(self.proxy.lanes["openai#shared"].snapshot()["rpd_used"], 1)
+
+    async def test_keyless_after_a_static_key_gets_its_own_window(self) -> None:
+        base = self.proxy.lanes["openai"]
+        base.effective_rpd = 1
+
+        first = await asyncio.to_thread(
+            self._post_headers, {"Authorization": "Bearer sk-static"}
+        )
+        self.assertIn("choices", first)
+        keyless = await asyncio.to_thread(self._post_headers, {})
+        self.assertIn("choices", keyless)
+        self.assertIn("openai#shared", self.proxy.lanes)
+
+    async def test_cap_is_visible_in_status(self) -> None:
+        with patch("llm_pacer.proxy.MAX_DYNAMIC_LANES", len(self.proxy.lanes)):
+            await self.proxy._resolve_lane_and_limits(self._profile("sk-alpha"))
+            await self.proxy._resolve_lane_and_limits(self._profile("sk-beta"))
+        self.assertTrue(self.proxy._lane_cap_warned)
+        status = json.loads(await asyncio.to_thread(self._get_status))
+        self.assertEqual(status["lane_by_key"], True)
+        self.assertTrue(status["key_lane_cap_reached"])
 
     async def test_lane_by_key_can_be_disabled(self) -> None:
         self.cfg.lane_by_key = False

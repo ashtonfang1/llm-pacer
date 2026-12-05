@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from . import __version__
 from .config import PacerConfig, ProviderLimits
+from .credentials import NONE, ROTATING, SHARED, STATIC
 from .limiter import (
     DailyQuotaExhaustedError,
     ProviderLane,
@@ -85,7 +86,9 @@ class PacerProxyServer:
             thread_name_prefix="llm-pacer-upstream",
         )
 
-    def _new_lane(self, name: str, limits: ProviderLimits) -> ProviderLane:
+    def _new_lane(
+        self, name: str, limits: ProviderLimits, credential: Optional[str] = None
+    ) -> ProviderLane:
         """Build a lane with this server's queue settings (shared by every lane source)."""
         return ProviderLane(
             name=name,
@@ -93,6 +96,7 @@ class PacerProxyServer:
             max_queue_size=self.config.max_queue_size,
             max_queue_wait_sec=self.config.max_queue_wait_sec,
             heartbeat_interval_sec=self.config.heartbeat_interval_sec,
+            credential=credential,
         )
 
     @property
@@ -236,42 +240,56 @@ class PacerProxyServer:
     async def _resolve_lane_and_limits(
         self, profile: RequestProfile
     ) -> Tuple[ProviderLane, ProviderLimits]:
-        """Resolve the provider lane, then split off one lane per distinct static key.
+        """Resolve the provider lane, then bind it to the credential class in use.
 
-        The first key a provider sees keeps the provider lane, so a single-key setup
-        has exactly the queues, names and metrics it had before. Every additional key
-        gets a sibling lane with the same limits: its own FIFO, RPM/TPM/RPD windows and
-        429 cooldown, which is what a key manager or a rotating key pool needs. A
-        provider 429 for one key must never bench traffic on a different key.
+        The first credential class to use a provider owns its base lane, so a normal
+        single-key setup has exactly the queues, names and metrics it had before. Any
+        other class gets a sibling lane with the same limits: its own FIFO, windows and
+        429 cooldown. Static keys are isolated per key; rotating OAuth/signed traffic
+        and keyless traffic share one "shared" lane, so they never inherit a static
+        key's exhausted window and a signature that changes per request cannot churn
+        lanes.
         """
         lane, limits = await self._resolve_base_lane_and_limits(profile)
-        fingerprint = profile.credential
-        if not self.config.lane_by_key or not fingerprint:
+        if not self.config.lane_by_key:
+            return lane, limits
+
+        if profile.credential_kind == STATIC and profile.credential:
+            binding = profile.credential
+        elif profile.credential_kind in (ROTATING, NONE):
+            binding = SHARED
+        else:  # defensive: an unknown kind must not split anything
             return lane, limits
 
         async with self._lane_lock:
             if lane.credential is None:
-                lane.credential = fingerprint
+                lane.credential = binding
                 return lane, limits
-            if lane.credential == fingerprint:
+            if lane.credential == binding:
                 return lane, limits
 
-            lane_name = f"{lane.name}#{fingerprint}"
-            keyed = self.lanes.get(lane_name)
-            if keyed is None:
+            lane_name = f"{lane.name}#{binding}"
+            sibling = self.lanes.get(lane_name)
+            if sibling is None:
                 if len(self.lanes) >= MAX_DYNAMIC_LANES:
-                    if not self._lane_cap_warned:
-                        self._lane_cap_warned = True
-                        logger.warning(
-                            "Key-lane cap (%d) reached; further keys share provider lanes.",
-                            MAX_DYNAMIC_LANES,
-                        )
+                    self._warn_lane_cap()
                     return lane, limits
-                keyed = self._new_lane(lane.name, limits)
-                keyed.credential = fingerprint
-                self.lanes[lane_name] = keyed
-            keyed.ensure_started()
-            return keyed, limits
+                sibling = self._new_lane(
+                    f"{lane.name} [{binding}]", limits, credential=binding
+                )
+                self.lanes[lane_name] = sibling
+            sibling.ensure_started()
+            return sibling, limits
+
+    def _warn_lane_cap(self) -> None:
+        if self._lane_cap_warned:
+            return
+        self._lane_cap_warned = True
+        logger.warning(
+            "Key-lane cap (%d) reached; further credentials share provider lanes "
+            "(see key_lane_cap_reached in /_pacer/status).",
+            MAX_DYNAMIC_LANES,
+        )
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -324,8 +342,9 @@ class PacerProxyServer:
                         "version": __version__,
                         "uptime_sec": round(time.time() - self.started_at, 1),
                         "lane_by_key": self.config.lane_by_key,
+                        "key_lane_cap_reached": self._lane_cap_warned,
                         "lanes": {
-                            name:                             {
+                            name: {
                                 **lane.snapshot(),
                                 "upstream_base_url": lane.limits.upstream_base_url,
                             }

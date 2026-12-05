@@ -1,0 +1,121 @@
+"""Credential classification for key-aware lanes. Never stores the credential itself."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+from typing import Dict, Optional
+from urllib.parse import parse_qs
+
+# Lane bindings. A lane is bound to the first credential class that uses it:
+# a static key fingerprint, or this shared marker for rotating / keyless traffic.
+STATIC = "static"
+ROTATING = "rotating"
+NONE = "none"
+SHARED = "shared"
+
+# Lanes and /status need a stable id per key, never the key itself. The salt is per
+# process, so a fingerprint cannot be matched against another run's /status output
+# and a leaked status cannot be dictionary-tested offline.
+_SALT = os.urandom(16)
+
+_AUTH_VALUE_SCHEMES = ("bearer", "token", "key", "apikey", "api-key")
+_STATIC_HEADERS = ("x-api-key", "x-goog-api-key", "api-key")
+_QUERY_KEYS = ("key", "api_key", "apikey", "api-key")
+
+# OAuth access tokens rotate and map to one account quota. Handing each refresh a
+# fresh RPM/RPD window would defeat the pacer, so they stay on a shared lane.
+_ROTATING_PREFIXES = ("ya29.", "sk-ant-oat", "ghu_", "gho_", "ghs_")
+
+
+@dataclass(frozen=True)
+class Credential:
+    kind: str
+    fingerprint: Optional[str] = None
+
+
+def is_rotating_token(value: str) -> bool:
+    token = value.strip()
+    if not token:
+        return True
+    if token.lower().startswith(_ROTATING_PREFIXES):
+        return True
+    # A JWT is a short-lived session credential, not a long-lived API key.
+    return token.startswith("eyJ") and token.count(".") >= 2
+
+
+def fingerprint(value: str) -> str:
+    """Eight hex characters of a salted digest; the raw value never leaves here."""
+    return hashlib.blake2s(
+        value.encode("utf-8", errors="replace"), digest_size=4, key=_SALT
+    ).hexdigest()
+
+
+def _static_from_headers(
+    lower_headers: Dict[str, str], raw_query: str
+) -> Optional[Credential]:
+    for name in _STATIC_HEADERS:
+        value = lower_headers.get(name, "")
+        if value and not is_rotating_token(value):
+            return Credential(STATIC, fingerprint(value))
+    if raw_query:
+        params = parse_qs(raw_query)
+        for name in _QUERY_KEYS:
+            value = (params.get(name) or [""])[0].strip()
+            if value and not is_rotating_token(value):
+                return Credential(STATIC, fingerprint(value))
+    return None
+
+
+def classify_credential(
+    headers: Dict[str, str], raw_query: str = ""
+) -> Credential:
+    """Classify the credential a request carries without storing it.
+
+    - A long-lived API key (`Bearer`/`Token`/`Key`, Basic, `x-api-key`,
+      `x-goog-api-key`, `api-key`, Gemini `?key=`) is STATIC and gets a fingerprint.
+    - OAuth tokens, JWTs and signed `Authorization` schemes (AWS SigV4, OAuth1,
+      Digest, ...) are ROTATING: every request carries a different value, so they
+      share a lane instead of creating a new one per signature.
+    - No credential at all is NONE.
+
+    If `Authorization` is a rotating session token but a static provider key is
+    injected in another header (a JWT front door plus `x-api-key`), the static key
+    wins: that is the credential whose quota the upstream actually charges.
+    """
+    lower = {k.lower(): str(v).strip() for k, v in headers.items()}
+    auth = lower.get("authorization", "")
+
+    if auth:
+        scheme, separator, rest = auth.partition(" ")
+        lowered_scheme = scheme.lower()
+
+        if lowered_scheme in _AUTH_VALUE_SCHEMES:
+            value = rest.strip() if separator else ""
+            if value and not is_rotating_token(value):
+                return Credential(STATIC, fingerprint(value))
+            injected = _static_from_headers(lower, raw_query)
+            if injected is not None:
+                return injected
+            return Credential(ROTATING if value else NONE)
+
+        if separator and lowered_scheme == "basic":
+            # Basic credentials are stable per user, unlike signed schemes.
+            return Credential(STATIC, fingerprint(auth))
+
+        if not separator:
+            # A bare credential with no scheme is a key, not a signature.
+            if not is_rotating_token(auth):
+                return Credential(STATIC, fingerprint(auth))
+            return _static_from_headers(lower, raw_query) or Credential(ROTATING)
+
+        # AWS4-HMAC-SHA256, OAuth, Digest and friends sign every request.
+        return _static_from_headers(lower, raw_query) or Credential(ROTATING)
+
+    return _static_from_headers(lower, raw_query) or Credential(NONE)
+
+
+def credential_fingerprint(headers: Dict[str, str], raw_query: str = "") -> Optional[str]:
+    """Fingerprint of a static credential, or None for rotating/missing auth."""
+    return classify_credential(headers, raw_query).fingerprint

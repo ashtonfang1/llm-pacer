@@ -10,10 +10,11 @@ All notable changes to this project are documented here. This project follows
 - **Key-aware lanes.** The first static API key a provider sees keeps the provider
   lane; every additional key gets its own FIFO, RPM/TPM/RPD windows and `429` cooldown,
   so a key manager or rotating key pool spends each key's quota and one key's `429`
-  cannot stall another. Credentials are forwarded byte for byte and appear in
-  `/_pacer/status` only as a short, salted fingerprint. Rotating OAuth tokens keep
-  sharing the provider lane. Opt out with `lane_by_key: false` or
-  `PACER_LANE_BY_KEY=0`.
+  cannot stall another. OAuth tokens, JWTs and signed `Authorization` schemes (SigV4,
+  OAuth1) share one sibling `shared` lane instead of churning a lane per signature, and
+  they never inherit a static key's exhausted window. Credentials are forwarded byte
+  for byte and appear in `/_pacer/status` only as a short, salted fingerprint. Opt out
+  with `lane_by_key: false` or `PACER_LANE_BY_KEY=0`.
 - **`--lane-by-key` / `--no-lane-by-key`** on `llm-pacer serve`.
 
 ## [0.2.0] — 2026-12-05
