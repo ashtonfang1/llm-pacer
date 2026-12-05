@@ -973,6 +973,10 @@ details p {
   .sim-gate { flex-direction: row; padding: 0 0.5rem; }
   .gate-line { width: auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent); }
   .gate-label { writing-mode: horizontal-tb; }
+  .sim-head { flex-direction: column; align-items: stretch; }
+  .sim-lane { flex-wrap: wrap; }
+  .sim-actions { justify-content: stretch; }
+  .sim-actions .btn { flex: 1; }
   .sim-stats { grid-template-columns: 1fr; }
   .not-list { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr; }

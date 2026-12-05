@@ -261,7 +261,7 @@
       </div>
       <figure class="shot">
         <div class="shot-bar"><span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>python3 -m llm_pacer demo</span></div>
-        <img src="assets/demo.gif" width="1000" height="580" loading="lazy" decoding="async" alt="Terminal recording of the llm-pacer demo: five streaming requests queued in FIFO order with heartbeat frames, then admitted one by one, ending with zero upstream 429s.">
+        <img src="assets/demo.gif" width="1000" height="580" loading="eager" decoding="async" fetchpriority="low" alt="Terminal recording of the llm-pacer demo: five streaming requests queued in FIFO order with heartbeat frames, then admitted one by one, ending with zero upstream 429s.">
       </figure>
     </div>
   </section>
