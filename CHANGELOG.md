@@ -39,7 +39,7 @@ First public release.
 - **`llm-pacer env --cli <name>`** config templates for OpenCode, Codex, Goose, AIChat,
   Mods, Gemini CLI and Claude Code.
 - **`/_pacer/health`** and **`/_pacer/status`** telemetry endpoints.
-- CI on Python 3.10–3.13 with a zero-dependency test suite (18 tests).
+- CI on Python 3.10–3.13 with a zero-dependency test suite (20 tests).
 
 ### Changed
 
@@ -53,6 +53,8 @@ First public release.
   waited in the queue was dispatched upstream as soon as a slot opened. The wait now
   watches the connection and abandons it, and `acquire()` cleans up its waiter on
   cancellation so no concurrency slot is left behind.
+- **Malformed request framing answered with 502.** A non-numeric `Content-Length` or
+  chunk size is now a 400 naming the offending header.
 - **Ctrl-C did not cancel in-flight streams.** Shutdown waited for every open SSE
   connection, so a long generation kept streaming (and spending quota) after the user
   asked it to stop. Connections are now cancelled and the process exits immediately.

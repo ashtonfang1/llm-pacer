@@ -48,6 +48,10 @@ class ClientDisconnectedError(Exception):
     """Raised when the caller hung up while its request waited for a lane slot."""
 
 
+class BadRequestError(Exception):
+    """Raised when the client sends a request this HTTP/1.1 front end cannot frame."""
+
+
 class PacerProxyServer:
     """Zero-dependency asyncio proxy that queues and paces CLI LLM traffic without model fallbacks."""
 
@@ -295,6 +299,12 @@ class PacerProxyServer:
 
             await self._dispatch_proxied_request(reader, writer, method, headers, body, profile)
 
+        except BadRequestError as bad_exc:
+            await self._send_json(
+                writer,
+                400,
+                {"error": {"message": str(bad_exc), "type": "invalid_request"}},
+            )
         except DisallowedUpstreamError as sec_exc:
             await self._send_json(
                 writer,
@@ -330,7 +340,10 @@ class PacerProxyServer:
                 size_line = await reader.readline()
                 if not size_line:
                     break
-                size = int(size_line.split(b";", 1)[0].strip(), 16)
+                try:
+                    size = int(size_line.split(b";", 1)[0].strip(), 16)
+                except ValueError as exc:
+                    raise BadRequestError("Malformed chunk size in request body.") from exc
                 if size == 0:
                     await reader.readline()  # trailing CRLF
                     break
@@ -338,7 +351,10 @@ class PacerProxyServer:
                 await reader.readexactly(2)  # CRLF
             return b"".join(chunks)
 
-        content_length = int(lower.get("content-length", "0") or "0")
+        try:
+            content_length = int(lower.get("content-length", "0") or "0")
+        except ValueError as exc:
+            raise BadRequestError("Malformed Content-Length header.") from exc
         if content_length > 0:
             return await reader.readexactly(content_length)
         return b""
@@ -522,29 +538,50 @@ class PacerProxyServer:
 
         watcher = asyncio.create_task(reader.read(1))
         try:
-            done, _ = await asyncio.wait(
-                {acquire_task, watcher}, return_when=asyncio.FIRST_COMPLETED
-            )
+            await asyncio.wait({acquire_task, watcher}, return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:
             acquire_task.cancel()
             watcher.cancel()
             raise
 
-        if acquire_task in done:
-            watcher.cancel()
-            try:
-                return acquire_task.result()
-            except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError):
-                raise
-            except Exception as exc:  # a failed heartbeat write means the client left
-                raise ClientDisconnectedError(str(exc)) from exc
+        # The client wins ties: if it hung up in the same tick the slot opened, the
+        # request is already worthless, so hand the slot back instead of dispatching.
+        if watcher.done():
+            if not watcher.cancelled():
+                watcher.exception()  # retrieve it so asyncio stops logging a reset
+            await self._return_slot(acquire_task, lane)
+            raise ClientDisconnectedError("Client disconnected while waiting for a slot.")
 
-        acquire_task.cancel()
+        watcher.cancel()
         try:
-            await acquire_task
-        except (asyncio.CancelledError, Exception):
-            pass
-        raise ClientDisconnectedError("Client disconnected while waiting in the queue.")
+            lease = acquire_task.result()
+        except (QueueFullError, QueueTimeoutError, DailyQuotaExhaustedError):
+            raise
+        except Exception as exc:  # a failed heartbeat write means the client left
+            raise ClientDisconnectedError(str(exc)) from exc
+
+        if reader.at_eof():
+            await lane.release(lease, actual_tokens=0)
+            raise ClientDisconnectedError("Client closed as the lane granted a slot.")
+        return lease
+
+    async def _return_slot(self, acquire_task: asyncio.Task, lane: ProviderLane) -> None:
+        """Cancel a pending acquire, releasing any lease it managed to take."""
+        acquire_task.cancel()
+        lease = None
+        try:
+            lease = await acquire_task
+        except asyncio.CancelledError:
+            if acquire_task.cancelled():
+                return
+            raise  # our own cancellation, not the acquire's
+        except Exception:
+            return
+        if lease is not None:
+            try:
+                await lane.release(lease, actual_tokens=0)
+            except Exception:
+                pass
 
     async def _dispatch_proxied_request(
         self,

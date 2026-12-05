@@ -572,6 +572,20 @@ class TestLimiterAndProxyV02(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(lane.snapshot()["in_flight"], 0)
 
+    async def test_malformed_request_framing_returns_400(self) -> None:
+        def send_bad_request() -> int:
+            with socket.create_connection(("127.0.0.1", self.proxy.bound_port), timeout=5.0) as sock:
+                sock.sendall(
+                    b"POST /chat/completions HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"Content-Length: banana\r\n\r\n"
+                )
+                return int(sock.recv(64).split(b" ")[1])
+
+        code = await asyncio.to_thread(send_bad_request)
+        self.assertEqual(code, 400)
+
     async def test_health_and_status_endpoints(self) -> None:
         def get_json(path: str) -> dict:
             with urllib.request.urlopen(f"{self.proxy_url}{path}", timeout=5.0) as resp:
