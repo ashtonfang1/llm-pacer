@@ -85,6 +85,11 @@ class ProviderLane:
         self.total_timeouts = 0
         self.total_upstream_429s = 0
 
+    @property
+    def label(self) -> str:
+        """Provider name plus credential binding, so a local 429 names the key's lane."""
+        return f"{self.name} [{self.credential}]" if self.credential else self.name
+
     def ensure_started(self) -> None:
         if self._scheduler_task is None or self._scheduler_task.done():
             self._scheduler_task = asyncio.create_task(self._scheduler_loop())
@@ -155,13 +160,13 @@ class ProviderLane:
             self._prune_windows(now)
             if len(self._req_day_window) >= self.effective_rpd:
                 raise DailyQuotaExhaustedError(
-                    f"Provider '{self.name}' local daily request limit ({self.effective_rpd} RPD) reached."
+                    f"Provider '{self.label}' local daily request limit ({self.effective_rpd} RPD) reached."
                 )
 
             if len(self._queue) >= self.max_queue_size:
                 self.total_rejected_full += 1
                 raise QueueFullError(
-                    f"Provider '{self.name}' FIFO queue is full ({self.max_queue_size} pending requests)."
+                    f"Provider '{self.label}' FIFO queue is full ({self.max_queue_size} pending requests)."
                 )
 
             loop = asyncio.get_running_loop()
@@ -201,7 +206,7 @@ class ProviderLane:
             async with self._lock:
                 self.total_timeouts += 1
             raise QueueTimeoutError(
-                f"Timed out after {self.max_queue_wait_sec:.1f}s waiting in '{self.name}' FIFO queue."
+                f"Timed out after {self.max_queue_wait_sec:.1f}s waiting in '{self.label}' FIFO queue."
             ) from exc
         except BaseException:
             # The caller went away (Ctrl-C, shutdown) or a keep-alive write failed.
@@ -306,7 +311,7 @@ class ProviderLane:
         now = self._clock()
         self._prune_windows(now)
         return {
-            "provider": self.name,
+            "provider": self.label,
             "credential": self.credential,
             "queued": len(self._queue),
             "in_flight": self._active_in_flight,

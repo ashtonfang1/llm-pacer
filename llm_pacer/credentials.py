@@ -26,7 +26,7 @@ _QUERY_KEYS = ("key", "api_key", "apikey", "api-key")
 
 # OAuth access tokens rotate and map to one account quota. Handing each refresh a
 # fresh RPM/RPD window would defeat the pacer, so they stay on a shared lane.
-_ROTATING_PREFIXES = ("ya29.", "sk-ant-oat", "ghu_", "gho_", "ghs_")
+_ROTATING_PREFIXES = ("1//", "ya29.", "sk-ant-oat", "ghu_", "gho_", "ghs_")
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,17 @@ def fingerprint(value: str) -> str:
     ).hexdigest()
 
 
+def _query_value(raw_query: str) -> str:
+    if not raw_query:
+        return ""
+    params = parse_qs(raw_query)
+    for name in _QUERY_KEYS:
+        value = (params.get(name) or [""])[0].strip()
+        if value:
+            return value
+    return ""
+
+
 def _static_from_headers(
     lower_headers: Dict[str, str], raw_query: str
 ) -> Optional[Credential]:
@@ -59,12 +70,38 @@ def _static_from_headers(
         value = lower_headers.get(name, "")
         if value and not is_rotating_token(value):
             return Credential(STATIC, fingerprint(value))
-    if raw_query:
-        params = parse_qs(raw_query)
-        for name in _QUERY_KEYS:
-            value = (params.get(name) or [""])[0].strip()
-            if value and not is_rotating_token(value):
-                return Credential(STATIC, fingerprint(value))
+    value = _query_value(raw_query)
+    if value and not is_rotating_token(value):
+        return Credential(STATIC, fingerprint(value))
+    return None
+
+
+def _forced_credential(
+    lower_headers: Dict[str, str], raw_query: str
+) -> Optional[Credential]:
+    """Honour an explicit `X-Pacer-Credential` override when its source has a value.
+
+    `shared` marks an opaque rotating token, `none` opts a request out of key lanes,
+    and a header/query name chooses which credential to key by when a gateway key in
+    `Authorization` masks the provider key the upstream actually charges.
+    """
+    choice = lower_headers.get("x-pacer-credential", "").lower()
+    if not choice:
+        return None
+    if choice == "shared":
+        return Credential(ROTATING)
+    if choice == "none":
+        return Credential(NONE)
+    if choice in _STATIC_HEADERS:
+        value = lower_headers.get(choice, "")
+        return Credential(STATIC, fingerprint(value)) if value else None
+    if choice in ("key", "query"):
+        value = _query_value(raw_query)
+        return Credential(STATIC, fingerprint(value)) if value else None
+    if choice in ("authorization", "bearer"):
+        auth = lower_headers.get("authorization", "")
+        value = auth.partition(" ")[2].strip() or auth
+        return Credential(STATIC, fingerprint(value)) if value else None
     return None
 
 
@@ -85,6 +122,10 @@ def classify_credential(
     wins: that is the credential whose quota the upstream actually charges.
     """
     lower = {k.lower(): str(v).strip() for k, v in headers.items()}
+    forced = _forced_credential(lower, raw_query)
+    if forced is not None:
+        return forced
+
     auth = lower.get("authorization", "")
 
     if auth:
@@ -115,7 +156,3 @@ def classify_credential(
 
     return _static_from_headers(lower, raw_query) or Credential(NONE)
 
-
-def credential_fingerprint(headers: Dict[str, str], raw_query: str = "") -> Optional[str]:
-    """Fingerprint of a static credential, or None for rotating/missing auth."""
-    return classify_credential(headers, raw_query).fingerprint

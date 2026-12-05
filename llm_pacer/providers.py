@@ -9,7 +9,7 @@ from typing import Dict, Iterable, Optional, Set
 from urllib.parse import parse_qs, urlparse
 
 from .config import BUILTIN_PROVIDER_PRESETS
-from .credentials import classify_credential
+from .credentials import Credential, classify_credential
 
 
 @dataclass
@@ -23,8 +23,7 @@ class RequestProfile:
     wire_format: str = "openai"  # "gemini", "anthropic", "openai", or "passthrough"
     dynamic_upstream_url: Optional[str] = None
     is_websocket: bool = False
-    credential: Optional[str] = None  # short salted fingerprint, never the key itself
-    credential_kind: str = "none"      # "static", "rotating" or "none"
+    credential: Optional[Credential] = None  # classified, never the key itself
 
 
 _GEMINI_MODEL_RE = re.compile(
@@ -372,7 +371,6 @@ def detect_and_profile_request(
         is_sse = is_streaming and not is_websocket
         est_tokens = _estimate_openai_tokens(body, payload)
 
-    credential = classify_credential(headers, raw_query)
     return RequestProfile(
         provider=lane,
         model=model,
@@ -383,8 +381,7 @@ def detect_and_profile_request(
         wire_format=wire_format,
         dynamic_upstream_url=dynamic_upstream_url,
         is_websocket=is_websocket,
-        credential=credential.fingerprint,
-        credential_kind=credential.kind,
+        credential=classify_credential(headers, raw_query),
     )
 
 

@@ -31,6 +31,7 @@ INTERNAL_PACER_HEADERS = {
     "x-pacer-upstream",
     "x-pacer-lane",
     "x-pacer-provider",
+    "x-pacer-credential",
 }
 
 _BLOCKED_METADATA_HOSTS = {

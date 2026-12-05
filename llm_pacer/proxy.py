@@ -251,12 +251,13 @@ class PacerProxyServer:
         lanes.
         """
         lane, limits = await self._resolve_base_lane_and_limits(profile)
-        if not self.config.lane_by_key:
+        credential = profile.credential
+        if not self.config.lane_by_key or credential is None:
             return lane, limits
 
-        if profile.credential_kind == STATIC and profile.credential:
-            binding = profile.credential
-        elif profile.credential_kind in (ROTATING, NONE):
+        if credential.kind == STATIC and credential.fingerprint:
+            binding = credential.fingerprint
+        elif credential.kind in (ROTATING, NONE):
             binding = SHARED
         else:  # defensive: an unknown kind must not split anything
             return lane, limits
@@ -271,13 +272,16 @@ class PacerProxyServer:
             lane_name = f"{lane.name}#{binding}"
             sibling = self.lanes.get(lane_name)
             if sibling is None:
-                if len(self.lanes) >= MAX_DYNAMIC_LANES:
+                at_cap = len(self.lanes) >= MAX_DYNAMIC_LANES
+                # The shared lane is the safety valve: even at the cap it is created,
+                # so session/keyless traffic never inherits a static key's window.
+                if at_cap and binding != SHARED:
                     self._warn_lane_cap()
                     return lane, limits
-                sibling = self._new_lane(
-                    f"{lane.name} [{binding}]", limits, credential=binding
-                )
+                sibling = self._new_lane(lane.name, limits, credential=binding)
                 self.lanes[lane_name] = sibling
+                if at_cap:
+                    self._warn_lane_cap()
             sibling.ensure_started()
             return sibling, limits
 
@@ -286,8 +290,8 @@ class PacerProxyServer:
             return
         self._lane_cap_warned = True
         logger.warning(
-            "Key-lane cap (%d) reached; further credentials share provider lanes "
-            "(see key_lane_cap_reached in /_pacer/status).",
+            "Key-lane cap (%d) reached; new static keys share provider lanes and "
+            "shared traffic keeps its own (see key_lane_cap_reached in /_pacer/status).",
             MAX_DYNAMIC_LANES,
         )
 
