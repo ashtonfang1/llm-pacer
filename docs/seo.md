@@ -56,26 +56,28 @@ which does not exist, so the sitemap has to be submitted by hand once.
    `GOOGLE_SITE_VERIFICATION` in `scripts/validate_site.py`. The validator fails the
    build if the tag leaves `<head>` or the two values disagree.
 3. **Submit the sitemap.** Open **Indexing → Sitemaps**. The "Add a new sitemap"
-   box already shows the property URL as its grey prefix, so type only `sitemap.xml`
-   and press **Submit**. A row reading `/sitemap.xml` is that full address written
-   relative to the property, not a path anyone got wrong. The report shows only the
-   latest request: `Submitted` moves to today as soon as one is recorded, then `Type`
-   changes from `Unknown` to `Sitemap`, `Last read` fills in and `Discovered pages`
-   reads `4` after Google has read the file, which can take a day or two. **Success**
-   means fetched and read, not indexed; **Couldn't fetch** means Google got no usable
-   file, and that can happen to a valid file (host load, transient errors). Check the
-   file yourself before resubmitting, and check back in 24–48 hours instead of pressing
-   Submit daily:
+   box already shows the property URL as its grey prefix; type `sitemap.xml` with no
+   leading slash and press **Submit**, so the prefix supplies the path. That matters
+   here: the host root has no sitemap (`https://ashtonfang1.github.io/sitemap.xml`
+   returns 404), so the no-slash form is the one that cannot be read as a root path.
+   The report shows only the latest request. If the submission registered, `Submitted`
+   moves to today at once; `Type` then changes from `Unknown` to `Sitemap`, `Last read`
+   fills in and `Discovered pages` reads `4` once Google has read the file, which can
+   take hours to days. **Success** means fetched and read, not indexed; **Couldn't
+   fetch** means Google got no usable file, which can happen even when the file is valid
+   (host load, transient errors). Check the file yourself before resubmitting, and
+   check back in 24–48 hours rather than pressing Submit daily:
 
    ```sh
    curl -sS -D - -o /dev/null https://ashtonfang1.github.io/llm-pacer/sitemap.xml
    ```
 
    `HTTP/2 200` with `content-type: application/xml` (the current state) means the
-   file is fine; submit `sitemap.xml` again to record a new request, and open the row
-   for the specific reason when it fails. If the box refuses the duplicate, open the
-   row, use the ⋮ menu on its own details page (**Remove sitemap**) and add it again.
-   The host-root `robots.txt` returns 404, which does not block a sitemap.
+   file is fine; submit `sitemap.xml` again to record a new request. If `Submitted`
+   still does not change, or the box refuses the duplicate, open the row, use the ⋮
+   menu on its own details page (**Remove sitemap**) and add it again. Open the row for
+   the specific reason when a fetch fails. The host-root `robots.txt` returns 404,
+   which does not block a sitemap.
 4. **Request indexing for the four URLs.** Open **URL inspection**, paste one URL into
    the box at the top and press Enter. The four are:
 
@@ -86,14 +88,15 @@ which does not exist, so the sitemap has to be submitted by hand once.
    https://ashtonfang1.github.io/llm-pacer/guides/gemini-429.html
    ```
 
-   The report reads "URL is not on Google" until it is indexed. Click **Test live
-   URL** and wait for the live test to report `URL is available to Google`, `Crawl
-   allowed?` yes and `Page fetch` successful, then click **Request indexing** and wait
-   for the "Indexing requested" confirmation. This works even while the sitemap still
-   says *Couldn't fetch*. The quota is small and unpublished; if the button is
-   unavailable or you see the daily-limit message, try that URL again the next day. A
-   request is a priority hint, not a guarantee. **Indexing → Pages** is where the
-   outcome appears.
+   The report reads "URL is on Google" when the page is already indexed; there is then
+   no Request indexing button, so skip it. Otherwise it reads "URL is not on Google":
+   click **Test live URL** and wait for the live test to report `URL is available to
+   Google`, `Crawl allowed?` yes and `Page fetch` successful, then click **Request
+   indexing** and wait for the "Indexing requested" confirmation. This works even while
+   the sitemap still says *Couldn't fetch*. The quota is small and unpublished; if
+   the button is unavailable or you see the daily-limit message, try that URL again
+   the next day. A request is a priority hint, not a guarantee. **Indexing → Pages**
+   is where the outcome appears.
 
 ### 2. Bing Webmaster Tools (optional)
 
