@@ -14,7 +14,7 @@ and where to change things when the site moves to its own domain.
 | Structured data | `site/index.html`, `site/guides/*.html` | `WebSite`, `SoftwareApplication` and `FAQPage` on the landing page; `TechArticle` and `BreadcrumbList` on each guide. |
 | Social cards | `og:*` and `twitter:*` in each page's head | 1280×640 preview at `assets/social-preview.png`. |
 | IndexNow key | `site/<32 hex>.txt` | Proves ownership for Bing and Yandex submissions. It lives in the project subdirectory, so every submission must send `keyLocation`. |
-| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one `h1`, title and description lengths, canonical URLs, social metadata, parsing JSON-LD, visible-FAQ/schema parity, sitemap coverage, every internal link and anchor, and the IndexNow key file. |
+| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one `h1`, title and description lengths and uniqueness, no `noindex` on an indexable page, canonical and social metadata values, image alt text, parsing JSON-LD, visible-FAQ/schema parity, sitemap coverage, every internal link and anchor, and the IndexNow key file. `--external` also fetches outbound links. |
 
 `make check-site` runs the same validation locally.
 
@@ -65,19 +65,21 @@ article about it, so this site competes for its own brand. A domain such as
 
 To move:
 
-1. Add the domain under **Settings → Pages → Custom domain**, and create `site/CNAME`
-   containing only the host name — no scheme, no trailing slash. The workflow copies
-   `site/.`, so it lands at the site root.
+1. Add the domain under **Settings → Pages → Custom domain**. Do not add a `CNAME`
+   file: this repository publishes through a custom Actions workflow, and GitHub
+   ignores any `CNAME` in that artifact — the domain lives in the Pages settings,
+   not in the repository.
 2. Replace the origin everywhere it is written down:
 
    ```sh
-   grep -rl 'ashtonfang1.github.io/llm-pacer' site scripts docs
+   grep -rn 'ashtonfang1.github.io/llm-pacer\|/llm-pacer/' site scripts docs README.md
    ```
 
-   That covers the five pages (`canonical`, `og:url`, `og:image`, `twitter:image` and
-   the JSON-LD `@id`s), `sitemap.xml`, `robots.txt`, `llms.txt`, and the `SITE`
-   constant in `scripts/validate_site.py`. `site/404.html` additionally uses absolute
-   `/llm-pacer/` paths.
+   That finds the five pages (`canonical`, `og:url`, `og:image`, `twitter:image` and
+   the JSON-LD `@id`s), `sitemap.xml`, `robots.txt`, `llms.txt`, the guide links,
+   `site/404.html`, the two links in `README.md`, the `SITE` and `PATH_PREFIX`
+   constants in `scripts/validate_site.py`, and the path prefix `scripts/indexnow.py`
+   uses for `keyLocation`.
 3. Deploy, re-submit the sitemap in Search Console, and run `python3 scripts/indexnow.py`.
 
 ## What nothing in this repository can do

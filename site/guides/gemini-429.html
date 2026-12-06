@@ -180,7 +180,7 @@ python3 -m llm_pacer demo">Copy</button>
     </ul>
 
     <h2>Sources</h2>
-    <p>From Google's documentation: <a href="https://ai.google.dev/gemini-api/docs/rate-limits">Rate limits</a> for the per-project, per-model quotas, and <a href="https://ai.google.dev/gemini-api/docs/troubleshooting">Troubleshooting</a> for how quota errors are reported.</p>
+    <p>From Google's documentation: <a href="https://ai.google.dev/gemini-api/docs/rate-limits">Rate limits</a> for the per-project, per-model quotas, and the <code>RetryInfo</code> definition in <a href="https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto">google/rpc/error_details.proto</a> for the <code>retryDelay</code> field these errors carry.</p>
 
     <nav class="guide-next" aria-label="More guides">
       <a href="claude-code-429.html">Claude Code 429: three limits, one code</a>

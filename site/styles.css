@@ -1264,6 +1264,12 @@ details p {
   .guide { padding-top: 36px; }
   .tbl { font-size: 0.86rem; }
   .tbl th, .tbl td { padding: 0.6rem 0.7rem; }
+  /* these tables are wider than a phone, so fade the right edge: it is the only
+     hint that there is a column to scroll to */
+  .tbl {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  }
 }
 
 @media (max-width: 480px) {
