@@ -45,9 +45,12 @@ which does not exist, so the sitemap has to be submitted by hand once.
 
 1. Open <https://search.google.com/search-console> and add a **URL prefix** property
    for `https://ashtonfang1.github.io/llm-pacer/`.
-2. Choose the **HTML tag** verification method. Search Console shows a `<meta>` tag;
-   paste it into `site/index.html` beside the other `<meta>` tags in `<head>`, commit,
-   and let Pages deploy. Verification checks the live page, not the repository.
+2. Choose the **HTML tag** verification method. The tag is already in the head of
+   `site/index.html` and the live page ships it: press **Verify**. Verification checks
+   the deployed page, not the repository, so it only works after the deploy that
+   carries the tag has finished. The tag is public and safe to commit; if Search
+   Console ever shows a new token, replace the `content` value there. The validator
+   fails the build if the tag disappears.
 3. Under **Sitemaps**, submit `https://ashtonfang1.github.io/llm-pacer/sitemap.xml`.
 4. Use **URL inspection** on each guide and choose *Request indexing*. That is a hint
    with a small daily quota, not a guarantee.

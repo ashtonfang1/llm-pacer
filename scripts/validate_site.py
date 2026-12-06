@@ -211,8 +211,13 @@ def main() -> None:
 
         indexed.append(canonical)
 
-    # The FAQ must read exactly as the FAQPage markup claims it does.
+    # The landing page's head carries this site's only proof of ownership for
+    # Google Search Console, so a tidy-up of the head must not silently drop it.
     home = (root / "index.html").read_text(encoding="utf-8")
+    if not (meta_content(home, "name", "google-site-verification") or "").strip():
+        fail("index.html has no google-site-verification meta tag")
+
+    # The FAQ must read exactly as the FAQPage markup claims it does.
     visible = []
     for details in re.findall(r"<details>(.*?)</details>", home, re.S):
         question = re.search(r"<summary>(.*?)</summary>", details, re.S)
