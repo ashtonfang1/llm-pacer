@@ -14,7 +14,8 @@ and where to change things when the site moves to its own domain.
 | Structured data | `site/index.html`, `site/guides/*.html` | `WebSite`, `SoftwareApplication` and `FAQPage` on the landing page; `TechArticle` and `BreadcrumbList` on each guide. |
 | Social cards | `og:*` and `twitter:*` in each page's head | 1280×640 preview at `assets/social-preview.png`. |
 | IndexNow key | `site/<32 hex>.txt` | Proves ownership for Bing and Yandex submissions. It lives in the project subdirectory, so every submission must send `keyLocation`. |
-| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one non-empty `h1`, title and description lengths and uniqueness, no `noindex` on an indexable page, canonical and social metadata values, an `og:image` that is actually shipped, image alt text, JSON-LD that parses and points at this site, visible-FAQ/schema parity, sitemap coverage and real dates, every internal link and anchor, and the IndexNow key file. `--external` also fetches outbound links. |
+| Search Console | `site/index.html` | The HTML-tag verification token for the URL-prefix property. |
+| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one non-empty `h1`, title and description lengths and uniqueness, no `noindex` on an indexable page, canonical and social metadata values, an `og:image` that is actually shipped, image alt text, JSON-LD that parses and points at this site, visible-FAQ/schema parity, sitemap coverage and real dates, every internal link and anchor, the IndexNow key file, and the Search Console token in the landing page's `<head>`. `--external` also fetches outbound links. |
 
 `make check-site` runs the same validation locally.
 
@@ -44,13 +45,16 @@ subdirectory: `https://ashtonfang1.github.io/robots.txt` belongs to the user sit
 which does not exist, so the sitemap has to be submitted by hand once.
 
 1. Open <https://search.google.com/search-console> and add a **URL prefix** property
-   for `https://ashtonfang1.github.io/llm-pacer/`.
+   for `https://ashtonfang1.github.io/llm-pacer/`. The HTML-tag method below cannot
+   verify a **Domain** property — that one needs a DNS record — so URL prefix is the
+   only workable kind for this GitHub Pages address.
 2. Choose the **HTML tag** verification method. The tag is already in the head of
    `site/index.html` and the live page ships it: press **Verify**. Verification checks
    the deployed page, not the repository, so it only works after the deploy that
    carries the tag has finished. The tag is public and safe to commit; if Search
-   Console ever shows a new token, replace the `content` value there. The validator
-   fails the build if the tag disappears.
+   Console ever shows a new token, replace the `content` value there and
+   `GOOGLE_SITE_VERIFICATION` in `scripts/validate_site.py`. The validator fails the
+   build if the tag leaves `<head>` or the two values disagree.
 3. Under **Sitemaps**, submit `https://ashtonfang1.github.io/llm-pacer/sitemap.xml`.
 4. Use **URL inspection** on each guide and choose *Request indexing*. That is a hint
    with a small daily quota, not a guarantee.
@@ -83,7 +87,10 @@ To move:
    `site/404.html`, the two links in `README.md`, the `SITE` and `PATH_PREFIX`
    constants in `scripts/validate_site.py`, and the path prefix `scripts/indexnow.py`
    uses for `keyLocation`.
-3. Deploy, re-submit the sitemap in Search Console, and run `python3 scripts/indexnow.py`.
+3. Deploy, verify the new origin in Search Console (the old property does not cover
+   it: a URL-prefix property on the new origin can reuse this same HTML tag, while a
+   Domain property needs a DNS record), submit its sitemap, and run
+   `python3 scripts/indexnow.py`.
 
 ## What nothing in this repository can do
 

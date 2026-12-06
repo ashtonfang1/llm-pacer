@@ -33,6 +33,9 @@ PATH_PREFIX = "/llm-pacer/"
 SITEMAP_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SITEMAP_URL = SITE + "sitemap.xml"
 KEY_FILE = re.compile(r"[0-9a-f]{32}")
+# Public by design: this is the token Google Search Console issued for the
+# URL-prefix property. It must match the live <head> exactly.
+GOOGLE_SITE_VERIFICATION = "-rHkaQ_6-rllv4gzJpXIdemT96NZ0yj3-zjKO67F17Q"
 LINK_ATTR = re.compile(r"""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
@@ -213,9 +216,14 @@ def main() -> None:
 
     # The landing page's head carries this site's only proof of ownership for
     # Google Search Console, so a tidy-up of the head must not silently drop it.
+    # Google reads the tag only inside <head>, and a wrong token fails its
+    # "Meta tag not found" check, so both the place and the value are enforced.
     home = (root / "index.html").read_text(encoding="utf-8")
-    if not (meta_content(home, "name", "google-site-verification") or "").strip():
-        fail("index.html has no google-site-verification meta tag")
+    head = home.split("</head>", 1)[0]
+    token = meta_content(head, "name", "google-site-verification")
+    if token != GOOGLE_SITE_VERIFICATION:
+        fail("index.html: <head> needs meta google-site-verification "
+             f"{GOOGLE_SITE_VERIFICATION!r}, found {token!r}")
 
     # The FAQ must read exactly as the FAQPage markup claims it does.
     visible = []
