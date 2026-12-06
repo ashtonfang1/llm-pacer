@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>llm-pacer — stop 429 rate limits in Claude Code &amp; Codex</title>
-<meta name="description" content="Run Claude Code, Codex, Gemini CLI or a whole key ring behind one free local proxy that queues bursts, so they stop failing with 429 rate-limit errors.">
+<meta name="description" content="Run Claude Code, Codex, Gemini CLI or a whole key ring behind one free Python proxy that queues bursts, so they stop failing with 429 rate-limit errors.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="ashtonfang1">
 <link rel="canonical" href="https://ashtonfang1.github.io/llm-pacer/">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="llm-pacer">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="llm-pacer — stop 429 rate limits in your AI coding tools">
-<meta property="og:description" content="A free, zero-dependency local proxy that makes Claude Code, Codex, Gemini CLI and other AI tools take turns, so bursts stop becoming 429 rate-limit errors. Keys and models stay untouched.">
+<meta property="og:description" content="A free, zero-dependency Python proxy that makes Claude Code, Codex, Gemini CLI and other AI tools take turns, so bursts stop becoming 429 rate-limit errors. Keys and models stay untouched.">
 <meta property="og:url" content="https://ashtonfang1.github.io/llm-pacer/">
 <meta property="og:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
 <meta property="og:image:type" content="image/png">
@@ -22,11 +22,12 @@
 <meta property="og:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="llm-pacer — stop 429 rate limits in Claude Code &amp; Codex">
-<meta name="twitter:description" content="Queue, don't fail, don't downgrade. A free local proxy that paces bursts from Claude Code, Codex, Gemini CLI and key rings.">
+<meta name="twitter:description" content="Queue, don't fail, don't downgrade. A free local Python proxy that paces bursts from Claude Code, Codex, Gemini CLI and key rings.">
 <meta name="twitter:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
 <meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%230b1018'/%3E%3Crect%20x='7'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%23f5c469'/%3E%3Crect%20x='14.25'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%237ef0b2'/%3E%3Ccircle%20cx='24'%20cy='16'%20r='3'%20fill='%23f5c469'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
+<!-- Keep the FAQPage entries below in sync with the visible FAQ; the Pages build enforces it. -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -61,7 +62,7 @@
         "price": "0",
         "priceCurrency": "USD"
       },
-      "description": "Zero-dependency localhost proxy that holds bursty LLM traffic in strict per-provider FIFO queues, paces it to real RPM, TPM and RPD windows, keeps streaming sockets alive, isolates static API keys, and never swaps the model.",
+      "description": "Zero-dependency Python localhost proxy that holds bursty LLM traffic in strict per-provider FIFO queues, paces it to real RPM, TPM and RPD windows, keeps streaming sockets alive, isolates static API keys up to the configured lane cap, and never swaps the model.",
       "keywords": "rate limit, 429 Too Many Requests, Claude Code, Codex, Gemini CLI, LLM proxy, API key rotation, key manager, rate limiter",
       "author": {
         "@type": "Person",
@@ -126,7 +127,7 @@
           "name": "Does it work with several API keys, a key manager or an aggregator?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Each static API key gets its own queue, rate windows and cooldown, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it. The details are below."
+            "text": "Yes. By default, each static API key gets its own queue, rate windows and cooldown, up to the configured lane cap, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it. The details are below."
           }
         },
         {
@@ -178,7 +179,6 @@
 </header>
 
 <nav class="wrap mobile-nav" aria-label="Sections">
-  <a href="#what">What</a>
   <a href="#demo">Demo</a>
   <a href="#install">Install</a>
   <a href="#faq">FAQ</a>
@@ -191,7 +191,7 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="pulse" aria-hidden="true"></span> free · local · open source</p>
         <h1>Stop your AI coding tools from failing on <span class="hl">rate limits</span>.</h1>
-        <p class="lead">Claude Code, Codex, Gemini CLI — or several API keys under one provider — all share the same usage limit. When they burst at once, the provider answers <strong>429 Too Many Requests</strong> and the run dies. llm-pacer is a small program on your own computer that makes them take turns instead. Same model, same request, no downgrade.</p>
+        <p class="lead">Claude Code, Codex, Gemini CLI, or a ring of API keys — every one has a usage limit. When they burst at once, the provider answers <strong>429 Too Many Requests</strong> and the run dies. llm-pacer is a small program on your own computer that makes them take turns instead. Same model, same request, no downgrade.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#demo">
             See it work
@@ -254,7 +254,7 @@
           <p>No weaker model, no edited prompt, no stored conversation. The request that comes out is the one that went in.</p>
         </article>
       </div>
-      <p class="note">Using a key manager, an aggregator, or a ring of API keys? Each static key gets its own line, so one key's limit never blocks the others. <a href="#advanced">How that works</a>.</p>
+      <p class="note">Using a key manager, an aggregator, or a ring of API keys? By default, each static key gets its own line, so one key's limit does not block the others. <a href="#advanced">How that works</a>.</p>
     </div>
   </section>
 
@@ -342,7 +342,7 @@ python3 -m llm_pacer demo">Copy</button>
 
       <div class="install-next">
         <h3>Then point your tool at it</h3>
-        <p>Leave the proxy running in one terminal, then set the base URL in the shell where you run your tool. <code>python3 -m llm_pacer env</code> prints the exact lines for Claude Code, Codex, Gemini CLI and the rest.</p>
+        <p>Leave the proxy running in one terminal, then set the base URL in the shell where you run your tool. These are the lines for Claude Code, Codex and Gemini CLI:</p>
         <div class="split cmd-split">
           <div>
             <p class="cmd-label">Terminal 1 · keep it running</p>
@@ -354,8 +354,12 @@ python3 -m llm_pacer demo">Copy</button>
           <div>
             <p class="cmd-label">Terminal 2 · your CLI shell</p>
             <div class="cmd">
-              <pre><code>eval "$(python3 -m llm_pacer env)"</code></pre>
-              <button class="copy" type="button" data-copy="eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
+              <pre><code>export ANTHROPIC_BASE_URL="http://127.0.0.1:8787"
+export OPENAI_BASE_URL="http://127.0.0.1:8787/v1"
+export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:8787"</code></pre>
+              <button class="copy" type="button" data-copy="export ANTHROPIC_BASE_URL=&quot;http://127.0.0.1:8787&quot;
+export OPENAI_BASE_URL=&quot;http://127.0.0.1:8787/v1&quot;
+export GOOGLE_GEMINI_BASE_URL=&quot;http://127.0.0.1:8787&quot;">Copy</button>
             </div>
           </div>
         </div>
@@ -399,7 +403,7 @@ python3 -m llm_pacer demo">Copy</button>
         </details>
         <details>
           <summary>Does it work with several API keys, a key manager or an aggregator?</summary>
-          <p>Yes. Each static API key gets its own queue, rate windows and cooldown, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it. <a href="#keys">The details are below</a>.</p>
+          <p>Yes. By default, each static API key gets its own queue, rate windows and cooldown, up to the configured lane cap, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it. <a href="#keys">The details are below</a>.</p>
         </details>
         <details>
           <summary>Does it work with Claude Code, Codex and Gemini CLI?</summary>
@@ -452,21 +456,6 @@ python3 -m llm_pacer demo">Copy</button>
           <p>The parts you can point at when a run behaves strangely.</p>
         </div>
         <div class="grid-3">
-          <article class="card feature">
-            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 11h10M4 16h13M4 21h7"/></svg></span>
-            <h3>Strict FIFO per lane</h3>
-            <p>Order is the contract: admitted requests leave in the order they arrived, per provider, every time.</p>
-          </article>
-          <article class="card feature">
-            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6"/></svg></span>
-            <h3>Heartbeats while queued</h3>
-            <p>A waiting stream is <code>200 OK</code> with comment frames, so CLI read timeouts never drop the socket.</p>
-          </article>
-          <article class="card feature">
-            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></span>
-            <h3>Cooldown, same model</h3>
-            <p>One 429 benches the lane for everyone on that key, then the same request is replayed — never a downgrade.</p>
-          </article>
           <article class="card feature">
             <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 7V4m6 3V4M6 10h12v5a6 6 0 0 1-12 0z"/><path d="M12 21v-3"/></svg></span>
             <h3>Native protocols</h3>
@@ -532,8 +521,8 @@ python3 -m llm_pacer demo">Copy</button>
             <div>
               <p class="cmd-label">Terminal 2 · inspect it</p>
               <div class="cmd">
-                <pre><code>eval "$(python3 -m llm_pacer env)"
-llm-pacer status
+                <pre><code># from the llm-pacer checkout
+python3 -m llm_pacer status
 curl -s localhost:8787/_pacer/health</code></pre>
               </div>
             </div>

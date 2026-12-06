@@ -1,6 +1,6 @@
 # llm-pacer
 
-> A zero-dependency local proxy that queues bursty LLM traffic per provider, paces it to real RPM / TPM / RPD windows, keeps SSE sockets alive, isolates each static API key in its own lane, and never swaps the model.
+> A zero-dependency local proxy that queues bursty LLM traffic per provider, paces it to real RPM / TPM / RPD windows, keeps SSE sockets alive, isolates each static API key in its own lane by default up to the configured lane cap, and never swaps the model.
 
 - [Website](https://ashtonfang1.github.io/llm-pacer/)
 - [Source and install](https://github.com/ashtonfang1/llm-pacer)
