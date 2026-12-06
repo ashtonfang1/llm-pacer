@@ -135,7 +135,7 @@
           "name": "Does it work with Claude Code, Codex and Gemini CLI?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. All three can point their base URL at llm-pacer, and llm-pacer env prints the exact lines for Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and others."
+            "text": "Yes. All three can point their base URL at llm-pacer, and python3 -m llm_pacer env prints the exact lines for Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and others."
           }
         }
       ]
@@ -407,7 +407,7 @@ export GOOGLE_GEMINI_BASE_URL=&quot;http://127.0.0.1:8787&quot;">Copy</button>
         </details>
         <details>
           <summary>Does it work with Claude Code, Codex and Gemini CLI?</summary>
-          <p>Yes. All three can point their base URL at llm-pacer, and <code>llm-pacer env</code> prints the exact lines for Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and others.</p>
+          <p>Yes. All three can point their base URL at llm-pacer, and <code>python3 -m llm_pacer env</code> prints the exact lines for Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and others.</p>
         </details>
       </div>
     </div>
@@ -478,7 +478,7 @@ export GOOGLE_GEMINI_BASE_URL=&quot;http://127.0.0.1:8787&quot;">Copy</button>
         <div class="split">
           <div class="prose">
             <h3>Keys, key managers and aggregators</h3>
-            <p>A key ring can use every key's quota without the keys fighting each other. Each additional static key on a provider gets its own FIFO, its own sliding windows and its own cooldown — so one key's 429 never stalls the rest. Keys are forwarded untouched and never stored; <code>/_pacer/status</code> shows only an eight-character salted fingerprint.</p>
+            <p>A key ring can use every key's quota without the keys fighting each other. Each additional static key on a provider gets its own FIFO, its own sliding windows and its own cooldown — up to the configured lane cap — so one key's 429 does not stall the others. Keys are forwarded untouched and never stored; <code>/_pacer/status</code> shows only an eight-character salted fingerprint.</p>
             <p>Credentials that rotate — Google OAuth access tokens (<code>ya29.</code>), refresh tokens (<code>1//</code>), Anthropic session tokens (<code>sk-ant-oat</code>), GitHub tokens (<code>ghu_</code>, <code>gho_</code>, <code>ghs_</code>), JWTs and signed requests (SigV4, OAuth1) — share one lane, because every request carries a different secret. An opaque bearer token that matches none of those is treated as a static key; list its prefix in <code>shared_token_prefixes</code>, or mark the request with <code>X-Pacer-Credential: shared</code>. Set <code>lane_by_key</code> to <code>false</code> when several keys belong to one org-wide quota.</p>
             <p>Sibling key lanes count toward <code>max_key_lanes</code> (default 256; the provider's base lane does not count). At the cap, new static keys share the provider lane rather than erroring, and <code>key_lane_cap_reached</code> makes that visible.</p>
           </div>
