@@ -39,95 +39,11 @@ jobs:
           test -f _site/guides/claude-code-429.html
           test -f _site/guides/openai-429.html
           test -f _site/guides/gemini-429.html
+          # the IndexNow key we submit URLs with; see scripts/indexnow.py
+          ls _site | grep -Eq '^[0-9a-f]{32}\.txt$'
 
-      - name: Validate SEO metadata
-        run: |
-          python3 - <<'PY'
-          import json, pathlib, re, xml.etree.ElementTree as ET
-          from html import unescape
-
-          SITE = "https://ashtonfang1.github.io/llm-pacer/"
-          root = pathlib.Path("_site")
-          pages = sorted(root.rglob("*.html"))
-          if not pages:
-              raise SystemExit("no HTML pages were assembled")
-
-          def clean(value):
-              return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", value))).strip()
-
-          def grab(pattern, html, label, page):
-              found = re.search(pattern, html, re.S)
-              if not found:
-                  raise SystemExit(f"{page}: missing {label}")
-              return found.group(1).strip()
-
-          indexed = []
-          for page in pages:
-              rel = page.relative_to(root).as_posix()
-              html = page.read_text(encoding="utf-8")
-
-              if html.count("<h1") != 1:
-                  raise SystemExit(f"{rel}: must have exactly one h1")
-
-              for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
-                  json.loads(block)
-
-              if rel == "404.html":
-                  if 'name="robots" content="noindex"' not in html:
-                      raise SystemExit("404.html must stay noindex")
-                  continue
-
-              title = grab(r"<title>(.*?)</title>", html, "a title", rel)
-              if len(clean(title)) > 70:
-                  raise SystemExit(f"{rel}: title is too long for a result snippet")
-              description = grab(r'<meta name="description" content="([^"]+)"', html, "a meta description", rel)
-              if len(description) > 165:
-                  raise SystemExit(f"{rel}: meta description is {len(description)} characters")
-              canonical = grab(r'<link rel="canonical" href="([^"]+)"', html, "a canonical link", rel)
-              expected = SITE if rel == "index.html" else SITE + rel
-              if canonical != expected:
-                  raise SystemExit(f"{rel}: canonical is {canonical}, expected {expected}")
-              indexed.append(canonical)
-
-          # The FAQ must read exactly as the FAQPage markup claims it does.
-          html = (root / "index.html").read_text(encoding="utf-8")
-          visible = []
-          for details in re.findall(r"<details>(.*?)</details>", html, re.S):
-              question = re.search(r"<summary>(.*?)</summary>", details, re.S)
-              answer = re.search(r"<p>(.*?)</p>", details, re.S)
-              if not question or not answer:
-                  raise SystemExit("FAQ entry is missing a question or answer")
-              visible.append((clean(question.group(1)), clean(answer.group(1))))
-
-          blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
-          if not blocks:
-              raise SystemExit("index.html has no JSON-LD")
-          graph = json.loads(blocks[0])["@graph"]
-          faq_nodes = [node for node in graph if node.get("@type") == "FAQPage"]
-          if not faq_nodes:
-              raise SystemExit("JSON-LD has no FAQPage")
-          schema_pairs = [
-              (item["name"], item["acceptedAnswer"]["text"])
-              for item in faq_nodes[0]["mainEntity"]
-          ]
-          if visible != schema_pairs:
-              raise SystemExit("FAQ JSON-LD does not match the visible FAQ")
-
-          # Every indexable page must be in the sitemap, and every sitemap entry
-          # must resolve to a file that is actually shipped.
-          tree = ET.parse(root / "sitemap.xml")
-          locs = [node.text.strip() for node in tree.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-          if sorted(locs) != sorted(indexed):
-              missing = sorted(set(indexed) - set(locs))
-              stale = sorted(set(locs) - set(indexed))
-              raise SystemExit(f"sitemap mismatch: missing {missing}, stale {stale}")
-          for loc in locs:
-              rel = loc[len(SITE):] or "index.html"
-              if not (root / rel).is_file():
-                  raise SystemExit(f"sitemap lists a file that is not shipped: {loc}")
-
-          print(f"SEO metadata valid for {len(indexed)} pages")
-          PY
+      - name: Validate the site
+        run: python3 scripts/validate_site.py _site
 
       - name: Fingerprint assets
         run: |

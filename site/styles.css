@@ -1104,6 +1104,19 @@ details p {
   line-height: 1.68;
 }
 .guide li::marker { color: var(--amber); }
+
+/* long commands and header names must wrap, never clip, on a phone */
+.guide code { overflow-wrap: anywhere; }
+
+.guide p a,
+.guide li a {
+  color: var(--amber);
+  text-decoration: underline;
+  text-decoration-color: rgba(245, 196, 105, 0.4);
+  text-underline-offset: 3px;
+}
+.guide p a:hover,
+.guide li a:hover { color: #ffe1a4; }
 .guide ul code,
 .guide ol code { font-size: 0.86em; }
 

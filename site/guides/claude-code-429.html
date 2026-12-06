@@ -118,7 +118,7 @@
       <strong>The short version.</strong> If the message shows a reset clock time, it is your plan's usage window — wait, or move that shell to API billing. If it shows <code>rate_limit_error</code> with no clock, it is a per-minute API limit: reduce the burst, then pace it. Retrying harder never fixes either one.
     </div>
 
-    <h2>Two different limits, one status code</h2>
+    <h2>Three limits wear the same status code</h2>
     <div class="tbl">
       <table>
         <thead>
@@ -129,7 +129,13 @@
             <td>API rate limit (RPM, input tokens/min, output tokens/min)</td>
             <td>API keys, Bedrock, Vertex</td>
             <td>Seconds to a minute</td>
-            <td>Smaller or fewer requests, then a paced queue</td>
+            <td>Smaller or fewer requests, caching, then a paced queue</td>
+          </tr>
+          <tr>
+            <td>Ramp limit</td>
+            <td>API keys, while under every rate limit</td>
+            <td>Minutes, if you stop ramping</td>
+            <td>Hold a rate that succeeds, then grow one step per minute</td>
           </tr>
           <tr>
             <td>Plan usage window</td>
@@ -140,26 +146,32 @@
         </tbody>
       </table>
     </div>
-    <p>The distinction matters because the first one is a pacing problem, and pacing is solvable. The second is a budget that has already been spent. No proxy, retry loop or clever header can give a subscription more hours in the day.</p>
+    <p>The distinction matters because the first two are pacing problems, and pacing is solvable. The last one is a budget that has already been spent: no proxy, retry loop or clever header can give a subscription more hours in the day.</p>
+
+    <h2>Why a burst fails while you are under the limit</h2>
+    <p>Anthropic paces with a token bucket, so an allowance of 60 requests per minute is not 60 evenly spaced requests — it can be enforced as roughly one per second, and "short bursts of requests can exceed the limit and trigger rate limit errors." On top of that, a separate <em>ramp</em> limit caps how fast your usage on a model may grow. After a sharp increase, requests can return 429 while you are comfortably under both the request and the token limits, and a burst of requests within a few seconds counts as a sharp increase.</p>
+    <p>That is the failure an agent loop causes: not too much work over the day, but too much of it in four seconds. The API marks it in the body of the response, with <code>error.details.error_code</code> set to <code>ramp_limit_exceeded</code>, and its own advice is the advice on this page: wait out <code>retry-after</code>, hold traffic at a level where requests succeed, then increase by at most one step per minute.</p>
 
     <h2>Read the response before you change anything</h2>
     <p>Anthropic's API returns the state of each window on every response, so you rarely have to guess which ceiling you crossed:</p>
     <ul>
       <li><code>retry-after</code> — seconds to wait before this exact request can succeed. Honouring it is the single highest-value fix.</li>
       <li><code>anthropic-ratelimit-requests-remaining</code> and <code>anthropic-ratelimit-requests-reset</code> — requests left in the minute, and when the window refills (an RFC&nbsp;3339 timestamp).</li>
-      <li><code>anthropic-ratelimit-input-tokens-remaining</code>, <code>anthropic-ratelimit-output-tokens-remaining</code> — the same pair for token windows, where a long context costs you far more than a short one.</li>
+      <li><code>anthropic-ratelimit-input-tokens-remaining</code>, <code>anthropic-ratelimit-output-tokens-remaining</code> — the same pair for the token windows, where a long context costs far more than a short one.</li>
+      <li><code>anthropic-ratelimit-tokens-remaining</code> — whichever of the input or output token windows is currently the most restrictive, which is usually the number to look at first.</li>
     </ul>
     <p>If the request limit is exhausted while tokens are plentiful, the burst is too wide. If the token windows are the ones at zero, the requests are too big and sending fewer of them will not help.</p>
     <div class="note">
-      One exception worth knowing: a 429 caused by reaching your <em>spend cap</em> never carries <code>retry-after</code>. If the header is missing and the message talks about spend, the answer is in the billing console, not in a retry.
+      One exception worth knowing: the 429 returned at your organization's monthly spend cap carries no <code>retry-after</code>, and <code>error.details.error_code</code> is <code>enforced_spend_limit_reached</code>. Retrying, including the SDK's automatic retries, fails until access resumes. A spend limit you set yourself answers 400 instead of 429.
     </div>
 
     <h2>The fixes, in the order they usually work</h2>
     <ol>
       <li><strong>Stop the parallel fan-out.</strong> An agent loop that reads four files at once becomes four requests. Concurrency is what turns a comfortable average into a burst that crosses a per-minute ceiling; serialising tool calls is often the entire fix.</li>
       <li><strong>Shrink the request, not the model.</strong> Input tokens are metered. Compacting the conversation, reading narrower file ranges and dropping stale context cut the token window far more than switching to a weaker model would — and they do not change the answer you get back.</li>
+      <li><strong>Cache what repeats.</strong> Tokens read from the prompt cache do not count toward the input-token limit, so caching system instructions, tool definitions and unchanged context raises your effective ceiling without touching a single request.</li>
       <li><strong>Stop the retry-on-retry.</strong> The SDK already retries with backoff. An outer retry loop stacked on top multiplies traffic during the exact window that is already saturated, which is how a short stall becomes a dead run.</li>
-      <li><strong>Pace to a number you actually own.</strong> Check the real limit for your key in the console, put it in a config, and stay under it. "As fast as possible" is not a limit, and the provider will happily enforce one for you.</li>
+      <li><strong>Pace to a number you actually own, and ramp into it.</strong> Check the real limit for your key in the console, put it in a config, and stay under it — then grow that number gradually. Doubling your rate in a minute trips the ramp limit even when every individual request fits. "As fast as possible" is not a limit, and the provider will happily enforce one for you.</li>
       <li><strong>Only then add keys.</strong> Extra keys help only when each one has its own quota. Rate limits apply to the workspace or organization, so a second key created inside the same workspace shares the same ceiling and simply fails alongside the first.</li>
       <li><strong>Put one queue in front of all of it.</strong> This is exactly the case <a href="../">llm-pacer</a> exists for.</li>
     </ol>
@@ -184,6 +196,9 @@ python3 -m llm_pacer demo">Copy</button>
       <li><strong>529 or 503</strong> — the provider is overloaded. Waiting is correct, and a pacer will do it for you, but nothing on your side is misconfigured.</li>
       <li><strong>A 429 that never clears even when idle</strong> — check spend caps and credit balance first. An exhausted balance answers 429 until it is topped up.</li>
     </ul>
+
+    <h2>Sources</h2>
+    <p>Every number and header on this page comes from Anthropic's own documentation: <a href="https://platform.claude.com/docs/en/api/rate-limits">Rate limits</a>, which covers rate, ramp and spend limits plus the response headers, and <a href="https://platform.claude.com/docs/en/api/errors">Errors</a>.</p>
 
     <nav class="guide-next" aria-label="More guides">
       <a href="openai-429.html">OpenAI 429: read the headers, then fix it</a>

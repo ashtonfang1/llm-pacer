@@ -147,7 +147,7 @@
 
     <h2>Why a small request still trips the token limit</h2>
     <p>OpenAI charges a request against the token window using <strong>the greater of</strong> two numbers: the <code>max_tokens</code> you asked for, and an estimate of your input length. A client that always sends <code>max_tokens: 32000</code> reserves thirty-two thousand tokens of headroom for every call, even when the reply turns out to be a two-line patch. The usage is calculated before the model runs, so the actual reply size never gets a say.</p>
-    <p>Setting <code>max_tokens</code> close to the response size you genuinely expect is one of the cheapest fixes available, and it changes nothing about the model or the prompt.</p>
+    <p>Setting <code>max_tokens</code> close to the response size you genuinely expect is one of the cheapest fixes available, and it changes nothing about the model or the prompt. If the model you are calling takes <code>max_completion_tokens</code> instead — newer and reasoning models do — that is the field to right-size, and the accounting rule is the same.</p>
 
     <h2>Limits belong to the organization and the project, not the key</h2>
     <p>This is where a key ring usually disappoints people. Rate limits are enforced per organization, per project, per model — so minting five keys inside one project gives you five credentials sharing one ceiling, and all five fail together. Adding keys only helps when the keys genuinely draw on different quotas.</p>
@@ -176,8 +176,11 @@ python3 -m llm_pacer demo">Copy</button>
     </div>
     <p class="fineprint">No API key needed for the demo. Then leave <code>python3 -m llm_pacer serve</code> running in one terminal and set <code>OPENAI_BASE_URL="http://127.0.0.1:8787/v1"</code> in the shell where you run Codex or any OpenAI-compatible client. <a href="../#install">Full setup</a>.</p>
 
+    <h2>Sources</h2>
+    <p>From OpenAI's documentation: <a href="https://developers.openai.com/api/docs/guides/rate-limits">Rate limits</a> and <a href="https://developers.openai.com/api/docs/guides/error-codes">Error codes</a> for the codes and headers above, and <a href="https://developers.openai.com/cookbook/examples/how_to_handle_rate_limits">How to handle rate limits</a> for the greater-of token accounting.</p>
+
     <nav class="guide-next" aria-label="More guides">
-      <a href="claude-code-429.html">Claude Code 429: two limits, one code</a>
+      <a href="claude-code-429.html">Claude Code 429: three limits, one code</a>
       <a href="gemini-429.html">Gemini 429 RESOURCE_EXHAUSTED</a>
       <a href="../">llm-pacer home</a>
     </nav>

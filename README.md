@@ -332,9 +332,14 @@ rather than a completion.
 ## Development
 
 ```bash
-make test     # python3 -m unittest discover -s tests -v   (stdlib only, no deps)
-make run      # serve with examples/pacer.config.json
+make test        # python3 -m unittest discover -s tests -v   (stdlib only, no deps)
+make run         # serve with examples/pacer.config.json
+make check-site  # validate the Pages site exactly as CI does
 ```
+
+The landing page and its 429 guides live in `site/` and are published to
+<https://ashtonfang1.github.io/llm-pacer/>. [docs/seo.md](docs/seo.md) records what the
+build checks, how to submit the sitemap to Google, and the custom-domain checklist.
 
 The suite covers strict FIFO ordering, path healing, named and dynamic lanes, SSE
 heartbeats, `429` cooldown and retry, WebSocket upgrade relay, `CONNECT` tunnelling,
