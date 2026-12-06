@@ -39,7 +39,7 @@ jobs:
 
       - name: Validate SEO metadata
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import json, pathlib, re, xml.etree.ElementTree as ET
 
           root = pathlib.Path("_site")
@@ -49,6 +49,31 @@ jobs:
               raise SystemExit("index.html has no JSON-LD")
           for block in blocks:
               json.loads(block)
+
+          from html import unescape
+
+          def clean(value):
+              return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", value))).strip()
+
+          visible = []
+          for details in re.findall(r"<details>(.*?)</details>", html, re.S):
+              question = re.search(r"<summary>(.*?)</summary>", details, re.S)
+              answer = re.search(r"<p>(.*?)</p>", details, re.S)
+              if not question or not answer:
+                  raise SystemExit("FAQ entry is missing a question or answer")
+              visible.append((clean(question.group(1)), clean(answer.group(1))))
+
+          graph = json.loads(blocks[0])["@graph"]
+          faq_nodes = [node for node in graph if node.get("@type") == "FAQPage"]
+          if not faq_nodes:
+              raise SystemExit("JSON-LD has no FAQPage")
+          schema_pairs = [
+              (item["name"], item["acceptedAnswer"]["text"])
+              for item in faq_nodes[0]["mainEntity"]
+          ]
+          if visible != schema_pairs:
+              raise SystemExit("FAQ JSON-LD does not match the visible FAQ")
+
           ET.parse(root / "sitemap.xml")
           if html.count("<h1") != 1:
               raise SystemExit("index.html must have exactly one h1")

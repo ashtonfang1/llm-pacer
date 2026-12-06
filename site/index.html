@@ -8,7 +8,6 @@
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="ashtonfang1">
 <link rel="canonical" href="https://ashtonfang1.github.io/llm-pacer/">
-<link rel="sitemap" type="application/xml" href="/llm-pacer/sitemap.xml">
 <meta name="theme-color" content="#06080b">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="llm-pacer">
@@ -26,7 +25,7 @@
 <meta name="twitter:description" content="Queue, don't fail, don't downgrade. A free local proxy that paces bursts from Claude Code, Codex, Gemini CLI and key rings.">
 <meta name="twitter:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
 <meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1018'/%3E%3Crect x='7' y='9' width='3.5' height='14' rx='1.75' fill='%23f5c469'/%3E%3Crect x='14.25' y='9' width='3.5' height='14' rx='1.75' fill='%237ef0b2'/%3E%3Ccircle cx='24' cy='16' r='3' fill='%23f5c469'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%230b1018'/%3E%3Crect%20x='7'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%23f5c469'/%3E%3Crect%20x='14.25'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%237ef0b2'/%3E%3Ccircle%20cx='24'%20cy='16'%20r='3'%20fill='%23f5c469'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 <script type="application/ld+json">
 {
@@ -51,6 +50,9 @@
       "url": "https://ashtonfang1.github.io/llm-pacer/",
       "downloadUrl": "https://github.com/ashtonfang1/llm-pacer",
       "codeRepository": "https://github.com/ashtonfang1/llm-pacer",
+      "sameAs": "https://github.com/ashtonfang1/llm-pacer",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-06",
       "license": "https://github.com/ashtonfang1/llm-pacer/blob/main/LICENSE",
       "programmingLanguage": "Python",
       "isAccessibleForFree": true,
@@ -92,7 +94,7 @@
           "name": "Does it see or store my prompts?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "It relays them and does not log them. There is no database, no telemetry upload and no analytics. The only state it keeps is counters and time windows in memory."
+            "text": "It relays them and does not log them. There is no database, no telemetry upload and no analytics. Request bodies are held in memory while they are queued or in flight, and the only other state is counters and time windows."
           }
         },
         {
@@ -100,7 +102,7 @@
           "name": "Does waiting add latency?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Only when the provider would have rejected the request anyway. An admitted request goes straight upstream; a queued one stays connected while it waits, so your tool's timeout does not fire."
+            "text": "Waiting only happens when the next request would cross your configured limit. An admitted request goes straight upstream; a queued stream gets keep-alive frames while it waits, so its read timeout does not fire."
           }
         },
         {
@@ -124,7 +126,7 @@
           "name": "Does it work with several API keys, a key manager or an aggregator?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Each static API key gets its own queue, rate windows and cooldown, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it."
+            "text": "Yes. Each static API key gets its own queue, rate windows and cooldown, while the key is forwarded untouched. Rotating tokens and signed requests share a lane, because every request carries a new secret. Point an aggregator's base URL at one lane and llm-pacer paces the burst in front of it. The details are below."
           }
         },
         {
@@ -166,7 +168,7 @@
       <a href="#demo">Demo</a>
       <a href="#install">Install</a>
       <a href="#faq">FAQ</a>
-      <a href="#advanced">Under the hood</a>
+      <a href="#advanced">Advanced</a>
     </nav>
     <a class="btn btn-ghost btn-sm nav-cta" href="https://github.com/ashtonfang1/llm-pacer">
       <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
@@ -176,11 +178,11 @@
 </header>
 
 <nav class="wrap mobile-nav" aria-label="Sections">
-  <a href="#what">What it does</a>
+  <a href="#what">What</a>
   <a href="#demo">Demo</a>
   <a href="#install">Install</a>
   <a href="#faq">FAQ</a>
-  <a href="#advanced">Under the hood</a>
+  <a href="#advanced">Advanced</a>
 </nav>
 
 <main id="main">
@@ -189,7 +191,7 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="pulse" aria-hidden="true"></span> free · local · open source</p>
         <h1>Stop your AI coding tools from failing on <span class="hl">rate limits</span>.</h1>
-        <p class="lead">Claude Code, Codex, Gemini CLI — or several API keys under one provider — all share the same usage limit. When they burst at once, the provider answers <strong>429 Too Many Requests</strong> and the run dies. llm-pacer is a small program on your own computer that makes them take turns instead. Same model, same request, no failed calls.</p>
+        <p class="lead">Claude Code, Codex, Gemini CLI — or several API keys under one provider — all share the same usage limit. When they burst at once, the provider answers <strong>429 Too Many Requests</strong> and the run dies. llm-pacer is a small program on your own computer that makes them take turns instead. Same model, same request, no downgrade.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#demo">
             See it work
@@ -200,7 +202,7 @@
         <ul class="proof">
           <li>Free and MIT licensed</li>
           <li>No account</li>
-          <li>Nothing leaves your machine</li>
+          <li>No telemetry or analytics</li>
           <li>Python 3.10+</li>
         </ul>
       </div>
@@ -223,7 +225,7 @@
 <span class="t-ok">req 4</span>  <span class="t-ok">200 OK</span>   <span class="t-num">2.09s</span>
 <span class="t-dim">sent=5</span>  <span class="t-dim">rate-limit errors=</span><span class="t-ok">0</span>  <span class="t-dim">model changes=</span><span class="t-ok">0</span></code></pre>
         </figure>
-        <p class="hero-note">A real run of the built-in demo. No keys, no network, no setup.</p>
+        <p class="hero-note">A real run of the built-in demo. No API key, no provider account, no setup.</p>
       </div>
     </div>
   </section>
@@ -232,7 +234,7 @@
     <div class="wrap">
       <header class="section-head">
         <p class="kicker">The short version</p>
-        <h2>Never lose a run to a burst again.</h2>
+        <h2>Make bursts wait, not fail.</h2>
         <p class="section-sub">Three simple things happen between your tool and the API. None of them touch your request.</p>
       </header>
       <div class="grid-3">
@@ -243,8 +245,8 @@
         </article>
         <article class="card">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6"/></svg></span>
-          <h3>Waiting stays connected</h3>
-          <p>A request that has to wait keeps its connection open, so your tool does not time out and restart the task.</p>
+          <h3>Waiting doesn't drop streams</h3>
+          <p>A streaming request that has to wait gets keep-alive frames, so your tool's read timeout does not fire while it waits.</p>
         </article>
         <article class="card">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>
@@ -261,7 +263,7 @@
       <header class="section-head">
         <p class="kicker">See it work</p>
         <h2>Watch requests take turns.</h2>
-        <p class="section-sub">They arrive together. They leave in order, one at a time, and every one succeeds. Around four seconds, start to finish.</p>
+        <p class="section-sub">They arrive together. They leave in order, one at a time, and every one succeeds. About five seconds, start to finish.</p>
       </header>
 
       <div class="sim" id="sim">
@@ -305,7 +307,7 @@
     </div>
   </section>
 
-  <section class="marquee">
+  <div class="marquee">
     <div class="wrap">
       <p class="marquee-label">Works with the CLI you already use</p>
       <ul class="chips">
@@ -319,14 +321,14 @@
         <li>Any OpenAI-compatible CLI</li>
       </ul>
     </div>
-  </section>
+  </div>
 
   <section class="section" id="install">
     <div class="wrap">
       <header class="section-head">
         <p class="kicker">Try it</p>
         <h2>One clone, no account.</h2>
-        <p class="section-sub">Python 3.10 or newer and a terminal. The demo uses a fake provider, so it needs no API key and makes no network calls.</p>
+        <p class="section-sub">Python 3.10 or newer and a terminal. The demo uses a local fake provider, so it needs no API key and never calls a real API.</p>
       </header>
 
       <div class="cmd">
@@ -340,12 +342,22 @@ python3 -m llm_pacer demo">Copy</button>
 
       <div class="install-next">
         <h3>Then point your tool at it</h3>
-        <p>Start the proxy, then set your tool's base URL. <code>python3 -m llm_pacer env</code> prints the exact lines for Claude Code, Codex, Gemini CLI and the rest.</p>
-        <div class="cmd">
-          <pre><code>python3 -m llm_pacer serve
-eval "$(python3 -m llm_pacer env)"</code></pre>
-          <button class="copy" type="button" data-copy="python3 -m llm_pacer serve
-eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
+        <p>Leave the proxy running in one terminal, then set the base URL in the shell where you run your tool. <code>python3 -m llm_pacer env</code> prints the exact lines for Claude Code, Codex, Gemini CLI and the rest.</p>
+        <div class="split cmd-split">
+          <div>
+            <p class="cmd-label">Terminal 1 · keep it running</p>
+            <div class="cmd">
+              <pre><code>python3 -m llm_pacer serve</code></pre>
+              <button class="copy" type="button" data-copy="python3 -m llm_pacer serve">Copy</button>
+            </div>
+          </div>
+          <div>
+            <p class="cmd-label">Terminal 2 · your CLI shell</p>
+            <div class="cmd">
+              <pre><code>eval "$(python3 -m llm_pacer env)"</code></pre>
+              <button class="copy" type="button" data-copy="eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
+            </div>
+          </div>
         </div>
         <p class="install-links"><a href="https://github.com/ashtonfang1/llm-pacer#point-your-cli-at-it">Per-tool setup for every CLI</a> · <a href="https://github.com/ashtonfang1/llm-pacer#install">Docker and pipx</a></p>
       </div>
@@ -371,11 +383,11 @@ eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
         </details>
         <details>
           <summary>Does it see or store my prompts?</summary>
-          <p>It relays them and does not log them. There is no database, no telemetry upload and no analytics. The only state it keeps is counters and time windows in memory.</p>
+          <p>It relays them and does not log them. There is no database, no telemetry upload and no analytics. Request bodies are held in memory while they are queued or in flight, and the only other state is counters and time windows.</p>
         </details>
         <details>
           <summary>Does waiting add latency?</summary>
-          <p>Only when the provider would have rejected the request anyway. An admitted request goes straight upstream; a queued one stays connected while it waits, so your tool's timeout does not fire.</p>
+          <p>Waiting only happens when the next request would cross your configured limit. An admitted request goes straight upstream; a queued stream gets keep-alive frames while it waits, so its read timeout does not fire.</p>
         </details>
         <details>
           <summary>Is it really free?</summary>
@@ -478,7 +490,7 @@ eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
           <div class="prose">
             <h3>Keys, key managers and aggregators</h3>
             <p>A key ring can use every key's quota without the keys fighting each other. Each additional static key on a provider gets its own FIFO, its own sliding windows and its own cooldown — so one key's 429 never stalls the rest. Keys are forwarded untouched and never stored; <code>/_pacer/status</code> shows only an eight-character salted fingerprint.</p>
-            <p>Rotating credentials — OAuth, JWTs, SigV4 or OAuth1 signatures, GitHub and Google session tokens — share one lane, because every request carries a different secret. Opaque tokens can be listed in <code>shared_token_prefixes</code>, or marked per request with <code>X-Pacer-Credential: shared</code>. Set <code>lane_by_key</code> to <code>false</code> when several keys belong to one org-wide quota.</p>
+            <p>Credentials that rotate — Google OAuth access tokens (<code>ya29.</code>), refresh tokens (<code>1//</code>), Anthropic session tokens (<code>sk-ant-oat</code>), GitHub tokens (<code>ghu_</code>, <code>gho_</code>, <code>ghs_</code>), JWTs and signed requests (SigV4, OAuth1) — share one lane, because every request carries a different secret. An opaque bearer token that matches none of those is treated as a static key; list its prefix in <code>shared_token_prefixes</code>, or mark the request with <code>X-Pacer-Credential: shared</code>. Set <code>lane_by_key</code> to <code>false</code> when several keys belong to one org-wide quota.</p>
             <p>Sibling key lanes count toward <code>max_key_lanes</code> (default 256; the provider's base lane does not count). At the cap, new static keys share the provider lane rather than erroring, and <code>key_lane_cap_reached</code> makes that visible.</p>
           </div>
           <figure class="terminal snippet">
@@ -510,18 +522,31 @@ eval &quot;$(python3 -m llm_pacer env)&quot;">Copy</button>
           <p>One process in front of every provider. The status endpoint reports queues, windows and cooldowns per lane.</p>
         </div>
         <div class="split">
-          <div class="cmd">
-            <pre><code>python3 -m llm_pacer serve
-eval "$(python3 -m llm_pacer env)"
+          <div class="cmd-stack">
+            <div>
+              <p class="cmd-label">Terminal 1 · keep it running</p>
+              <div class="cmd">
+                <pre><code>python3 -m llm_pacer serve</code></pre>
+              </div>
+            </div>
+            <div>
+              <p class="cmd-label">Terminal 2 · inspect it</p>
+              <div class="cmd">
+                <pre><code>eval "$(python3 -m llm_pacer env)"
 llm-pacer status
 curl -s localhost:8787/_pacer/health</code></pre>
+              </div>
+            </div>
           </div>
-          <div class="cmd">
-            <pre><code># Docker
+          <div>
+            <p class="cmd-label">Or run the container</p>
+            <div class="cmd">
+              <pre><code># Docker
 docker build -t llm-pacer .
 docker run --rm \
   -p 127.0.0.1:8787:8787 \
   llm-pacer</code></pre>
+            </div>
           </div>
         </div>
         <p class="fineprint">Requires Python 3.10+. No third-party packages, ever — the proxy is stdlib <code>asyncio</code>, <code>http.client</code> and <code>ssl</code>.</p>
@@ -557,7 +582,7 @@ docker run --rm \
           <li><span aria-hidden="true">×</span> Route between models</li>
           <li><span aria-hidden="true">×</span> Rewrite payloads</li>
           <li><span aria-hidden="true">×</span> Log your prompts</li>
-          <li><span aria-hidden="true">×</span> Answer bursts with a local 429</li>
+          <li><span aria-hidden="true">×</span> Fail a burst it could have queued</li>
         </ul>
         <p class="scope-note">It's a pacer, not a gateway. If you want virtual keys, spend dashboards and model routing, LiteLLM or Portkey are the right tools. This does one thing: keep bursty single-model traffic inside a quota you already have.</p>
       </div>
