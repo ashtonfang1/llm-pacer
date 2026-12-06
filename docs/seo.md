@@ -14,7 +14,7 @@ and where to change things when the site moves to its own domain.
 | Structured data | `site/index.html`, `site/guides/*.html` | `WebSite`, `SoftwareApplication` and `FAQPage` on the landing page; `TechArticle` and `BreadcrumbList` on each guide. |
 | Social cards | `og:*` and `twitter:*` in each page's head | 1280×640 preview at `assets/social-preview.png`. |
 | IndexNow key | `site/<32 hex>.txt` | Proves ownership for Bing and Yandex submissions. It lives in the project subdirectory, so every submission must send `keyLocation`. |
-| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one `h1`, title and description lengths and uniqueness, no `noindex` on an indexable page, canonical and social metadata values, image alt text, parsing JSON-LD, visible-FAQ/schema parity, sitemap coverage, every internal link and anchor, and the IndexNow key file. `--external` also fetches outbound links. |
+| Validation | `scripts/validate_site.py` | Run by the Pages workflow before every deploy: one non-empty `h1`, title and description lengths and uniqueness, no `noindex` on an indexable page, canonical and social metadata values, an `og:image` that is actually shipped, image alt text, JSON-LD that parses and points at this site, visible-FAQ/schema parity, sitemap coverage and real dates, every internal link and anchor, and the IndexNow key file. `--external` also fetches outbound links. |
 
 `make check-site` runs the same validation locally.
 

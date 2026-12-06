@@ -1182,11 +1182,13 @@ details p {
 
 /* guide cards on the landing page */
 
-.guide-card { display: block; color: inherit; }
+/* a flex column keeps the three "Read the guide" links on one baseline even
+   when the copy above them is a different length */
+.guide-card { display: flex; flex-direction: column; color: inherit; }
 .guide-card h3 { margin-top: 1rem; }
 .guide-card-more {
-  display: inline-block;
-  margin-top: 1rem;
+  margin-top: auto;
+  padding-top: 1rem;
   font-family: var(--mono);
   font-size: 0.76rem;
   letter-spacing: 0.02em;

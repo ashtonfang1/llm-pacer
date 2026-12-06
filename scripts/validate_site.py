@@ -16,6 +16,7 @@ purpose: a provider's docs page having a bad day should not fail a deploy.
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import re
@@ -72,7 +73,9 @@ def check_links(root: pathlib.Path, page: pathlib.Path, html: str, rel: str,
             external.add(href)
             continue
 
-        if parts.path.startswith(PATH_PREFIX):
+        if parts.path.rstrip("/") == PATH_PREFIX.rstrip("/"):
+            target = root  # GitHub redirects the bare path to the slash form
+        elif parts.path.startswith(PATH_PREFIX):
             target = root / parts.path[len(PATH_PREFIX):]
         elif parts.path.startswith("/"):
             fail(f"{rel}: absolute path that this site does not serve: {href}")
@@ -121,6 +124,7 @@ def main() -> None:
 
     indexed: list[str] = []
     titles: dict[str, str] = {}
+    descriptions: dict[str, str] = {}
     links = 0
     external: set[str] = set()
 
@@ -130,6 +134,9 @@ def main() -> None:
 
         if html.count("<h1") != 1:
             fail(f"{rel}: must have exactly one h1")
+        h1 = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
+        if not h1 or not clean(h1.group(1)):
+            fail(f"{rel}: the h1 is empty")
         if not re.search(r'<html[^>]*\blang="[a-z]{2}', html):
             fail(f"{rel}: the html element needs a lang attribute")
         for tag in re.findall(r"<img\b[^>]*>", html):
@@ -142,6 +149,9 @@ def main() -> None:
             for node in graph.get("@graph", [graph]):
                 if not node.get("@type"):
                     fail(f"{rel}: a JSON-LD node has no @type")
+                url = node.get("url")
+                if isinstance(url, str) and url not in (SITE, SITE + rel):
+                    fail(f"{rel}: JSON-LD url is {url!r}, expected this page's own URL")
 
         links += check_links(root, page, html, rel, external)
 
@@ -156,6 +166,8 @@ def main() -> None:
         title = clean(grab(r"<title>(.*?)</title>", html, "a title", rel))
         if not 15 <= len(title) <= 70:
             fail(f"{rel}: title is {len(title)} characters")
+        if len(set(title.lower().split())) < 3:
+            fail(f"{rel}: title is not a sentence: {title!r}")
         if title in titles:
             fail(f"{rel}: title is the same as {titles[title]}")
         titles[title] = rel
@@ -163,6 +175,11 @@ def main() -> None:
         description = grab(r'<meta name="description" content="([^"]+)"', html, "a meta description", rel)
         if not 50 <= len(description) <= 165:
             fail(f"{rel}: meta description is {len(description)} characters")
+        if len(set(description.lower().split())) < 6:
+            fail(f"{rel}: meta description is not a sentence: {description!r}")
+        if description in descriptions:
+            fail(f"{rel}: meta description is the same as {descriptions[description]}")
+        descriptions[description] = rel
 
         canonical = grab(r'<link rel="canonical" href="([^"]+)"', html, "a canonical link", rel)
         expected = SITE if rel == "index.html" else SITE + rel
@@ -178,9 +195,13 @@ def main() -> None:
                 fail(f"{rel}: missing {name}")
             if actual != value:
                 fail(f"{rel}: {name} is {actual!r}, expected {value!r}")
-        for name in ("og:title", "og:image"):
-            if not meta_content(html, "property", name):
-                fail(f"{rel}: missing or empty {name}")
+        if not meta_content(html, "property", "og:title"):
+            fail(f"{rel}: missing or empty og:title")
+        image = meta_content(html, "property", "og:image") or ""
+        if not image.startswith(SITE):
+            fail(f"{rel}: og:image must be an absolute URL on this site: {image!r}")
+        if not (root / image[len(SITE):]).is_file():
+            fail(f"{rel}: og:image points at a file that is not shipped: {image}")
 
         if rel.startswith("guides/"):
             articles = [node for graph in graphs for node in graph.get("@graph", [])
@@ -212,8 +233,14 @@ def main() -> None:
 
     # Every indexable page must be in the sitemap, and every sitemap entry must
     # resolve to a file that is actually shipped.
-    locs = [node.text.strip() for node in
-            ET.parse(root / "sitemap.xml").iter(f"{SITEMAP_NS}loc")]
+    sitemap = ET.parse(root / "sitemap.xml")
+    for entry in sitemap.iter(f"{SITEMAP_NS}url"):
+        lastmod = entry.findtext(f"{SITEMAP_NS}lastmod") or ""
+        try:
+            datetime.date.fromisoformat(lastmod)
+        except ValueError:
+            fail(f"sitemap.xml: lastmod {lastmod!r} is not a YYYY-MM-DD date")
+    locs = [node.text.strip() for node in sitemap.iter(f"{SITEMAP_NS}loc")]
     if sorted(locs) != sorted(indexed):
         missing = sorted(set(indexed) - set(locs))
         stale = sorted(set(locs) - set(indexed))
