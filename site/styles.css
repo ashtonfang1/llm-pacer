@@ -355,6 +355,51 @@ code {
 .copy:hover { color: var(--text); border-color: rgba(245, 196, 105, 0.5); background: rgba(245, 196, 105, 0.08); }
 .copy.is-done { color: var(--green); border-color: rgba(126, 240, 178, 0.45); }
 
+/* ---------- command blocks ---------- */
+
+.cmd {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #0b1018, #070a0f);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.cmd pre {
+  margin: 0;
+  padding: 1.15rem 5.2rem 1.2rem 1.2rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  line-height: 1.9;
+  letter-spacing: 0;
+  color: #cfd9e6;
+}
+.cmd code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.cmd .copy {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.install-next {
+  margin-top: clamp(28px, 4vw, 40px);
+  padding-top: clamp(24px, 4vw, 34px);
+  border-top: 1px solid var(--line);
+}
+.install-next h3 { font-size: clamp(1.2rem, 2.2vw, 1.5rem); }
+.install-next p {
+  max-width: 46rem;
+  margin-top: 0.7rem;
+  color: var(--muted);
+  font-size: 0.96rem;
+}
+.install-next .cmd { margin-top: 1.1rem; }
+.install-links { font-size: 0.88rem; }
+
+.repo-row span { font-size: 0.88rem; color: var(--muted); }
+
 .terminal pre {
   margin: 0;
   padding: 1.2rem 1.25rem 1.4rem;
@@ -461,6 +506,32 @@ code {
 }
 .thesis::before { content: "“"; color: var(--amber); opacity: 0.7; }
 .thesis::after { content: "”"; color: var(--amber); opacity: 0.7; }
+
+.note {
+  max-width: 58rem;
+  margin-top: clamp(24px, 4vw, 36px);
+  padding: 1rem 1.15rem;
+  border: 1px solid rgba(245, 196, 105, 0.24);
+  border-radius: 13px;
+  background: rgba(245, 196, 105, 0.045);
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+.note a,
+.prose a,
+.install-links a,
+.details a,
+details a {
+  color: var(--amber);
+  text-decoration: underline;
+  text-decoration-color: rgba(245, 196, 105, 0.4);
+  text-underline-offset: 3px;
+}
+.note a:hover,
+.prose a:hover,
+.install-links a:hover,
+details a:hover { color: #ffe1a4; }
 
 /* ---------- steps ---------- */
 
@@ -845,6 +916,53 @@ code {
   line-height: 1.65;
 }
 
+/* ---------- advanced sections ---------- */
+
+.adv-block { margin-top: clamp(48px, 7vw, 76px); }
+.adv-block:first-of-type { margin-top: 0; }
+
+.adv-head {
+  max-width: 46rem;
+  margin-bottom: clamp(20px, 3vw, 28px);
+}
+.adv-head h3 {
+  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
+  letter-spacing: -0.022em;
+}
+.adv-head p {
+  margin-top: 0.7rem;
+  color: var(--muted);
+  font-size: 0.98rem;
+  line-height: 1.65;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: 1.02fr 0.98fr;
+  gap: clamp(28px, 4vw, 48px);
+  align-items: start;
+}
+
+.prose h3 {
+  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
+  letter-spacing: -0.022em;
+}
+.prose p {
+  margin-top: 1rem;
+  max-width: 38rem;
+  color: var(--muted);
+  font-size: 0.97rem;
+  line-height: 1.68;
+}
+.prose code { font-size: 0.84em; }
+
+.snippet pre { font-size: 0.78rem; line-height: 1.8; }
+
+#advanced .measured-grid { margin-top: 0; }
+#advanced .section-head { margin-bottom: 1.4rem; }
+#advanced .section-head .kicker { margin-bottom: 0.55rem; }
+#advanced .section-head h2 { font-size: clamp(1.55rem, 2.8vw, 2.05rem); }
+
 /* ---------- faq ---------- */
 
 .faq-wrap { max-width: 860px; }
@@ -967,6 +1085,8 @@ details p {
   .steps { grid-template-columns: repeat(2, 1fr); }
   .measured-grid { grid-template-columns: 1fr; }
   .shot { max-width: 720px; }
+  .split { grid-template-columns: 1fr; }
+  .prose p { max-width: 46rem; }
 }
 
 @media (min-width: 1021px) and (max-width: 1120px) {
@@ -1022,6 +1142,8 @@ details p {
   .terminal pre { font-size: 0.74rem; }
   .proof { gap: 0.4rem 1.1rem; }
   .footer-inner { flex-direction: column; }
+  .cmd pre { font-size: 0.74rem; padding-right: 4.6rem; }
+  .cmd .copy { top: 0.6rem; right: 0.6rem; }
 }
 
 @media (max-width: 480px) {

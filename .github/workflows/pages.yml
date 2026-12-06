@@ -33,6 +33,27 @@ jobs:
           test -f _site/app.js
           test -f _site/assets/demo.gif
           test -f _site/assets/social-preview.png
+          test -f _site/robots.txt
+          test -f _site/sitemap.xml
+          test -f _site/llms.txt
+
+      - name: Validate SEO metadata
+        run: |
+          python - <<'PY'
+          import json, pathlib, re, xml.etree.ElementTree as ET
+
+          root = pathlib.Path("_site")
+          html = (root / "index.html").read_text(encoding="utf-8")
+          blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+          if not blocks:
+              raise SystemExit("index.html has no JSON-LD")
+          for block in blocks:
+              json.loads(block)
+          ET.parse(root / "sitemap.xml")
+          if html.count("<h1") != 1:
+              raise SystemExit("index.html must have exactly one h1")
+          print("SEO metadata valid")
+          PY
 
       - name: Fingerprint assets
         run: |

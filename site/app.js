@@ -107,7 +107,8 @@
     running = false;
     runButton.removeAttribute("aria-disabled");
     statusEl.textContent = "Burst finished: " + TOTAL + " of " + TOTAL +
-      " admitted in arrival order, " + beats + " heartbeats sent, no upstream 429s.";
+      " requests sent in arrival order, " + beats +
+      " keep-alive pings while waiting, no rate-limit errors.";
   }
 
   function admitOne() {
@@ -120,7 +121,7 @@
     if (previous) previous.remove();
 
     head.classList.add("flying");
-    head.lastElementChild.textContent = "in flight";
+    head.lastElementChild.textContent = "sending";
     queueEl.removeChild(head);
     flightEl.appendChild(head);
 
@@ -128,7 +129,7 @@
     paint();
 
     later(function () {
-      if (head.isConnected) head.lastElementChild.textContent = "HTTP/1.1 200 OK";
+      if (head.isConnected) head.lastElementChild.textContent = "200 OK";
     }, 380);
 
     if (!queueEl.children.length) later(finish, FLIGHT_MS);
@@ -145,7 +146,7 @@
       admitted = TOTAL;
       beats = 0;
       paint();
-      statusEl.textContent = "Reduced motion is on, so this is the final state: six requests admitted in arrival order, no heartbeat frames drawn.";
+      statusEl.textContent = "Reduced motion is on, so this is the final state: six requests sent in arrival order, no keep-alive pings drawn.";
       return;
     }
 

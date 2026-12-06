@@ -4,9 +4,14 @@
 
 **Your AI coding agent doesn't need a faster model. It needs to wait its turn.**
 
-A zero-dependency local proxy that holds bursty LLM traffic in strict per-provider
-FIFO queues, paces it to your real RPM / TPM / RPD windows, and keeps streaming CLI
-sockets alive with SSE heartbeats — **without ever swapping your model**.
+New here? llm-pacer keeps Claude Code, Codex, Gemini CLI and other AI coding tools
+from failing with `429 Too Many Requests` when they burst at the same time. It queues
+the extra requests on your own machine and sends them in order — same model, same
+payload, no downgrade.
+
+Under the hood: a zero-dependency local proxy that holds bursty LLM traffic in strict
+per-provider FIFO queues, paces it to your real RPM / TPM / RPD windows, and keeps
+streaming CLI sockets alive with SSE heartbeats — **without ever swapping your model**.
 
 [![CI](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml/badge.svg)](https://github.com/ashtonfang1/llm-pacer/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)

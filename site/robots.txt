@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ashtonfang1.github.io/llm-pacer/sitemap.xml

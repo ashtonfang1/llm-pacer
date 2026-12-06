@@ -1,0 +1,10 @@
+# llm-pacer
+
+> A zero-dependency local proxy that queues bursty LLM traffic per provider, paces it to real RPM / TPM / RPD windows, keeps SSE sockets alive, isolates each static API key in its own lane, and never swaps the model.
+
+- [Website](https://ashtonfang1.github.io/llm-pacer/)
+- [Source and install](https://github.com/ashtonfang1/llm-pacer)
+- [Keys, key managers and aggregators](https://github.com/ashtonfang1/llm-pacer#keys-key-managers-and-aggregators)
+- [Point your CLI at it](https://github.com/ashtonfang1/llm-pacer#point-your-cli-at-it)
+
+llm-pacer is MIT licensed and requires Python 3.10+. It works with Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and any OpenAI-compatible client, and it never changes the requested model.
