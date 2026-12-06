@@ -55,9 +55,31 @@ which does not exist, so the sitemap has to be submitted by hand once.
    Console ever shows a new token, replace the `content` value there and
    `GOOGLE_SITE_VERIFICATION` in `scripts/validate_site.py`. The validator fails the
    build if the tag leaves `<head>` or the two values disagree.
-3. Under **Sitemaps**, submit `https://ashtonfang1.github.io/llm-pacer/sitemap.xml`.
-4. Use **URL inspection** on each guide and choose *Request indexing*. That is a hint
-   with a small daily quota, not a guarantee.
+3. **Submit the sitemap.** Open **Indexing → Sitemaps**. The "Add a new sitemap"
+   box already shows the property URL as its grey prefix, so type only `sitemap.xml`
+   and press **Submit**; the report lists it as `/sitemap.xml`. The status describes
+   the last request: **Success** means Google fetched and read the file (not that the
+   pages are indexed), and **Couldn't fetch** means it got no usable file. Open the row
+   to see the specific reason. Google retries for a few days and then stops. A first
+   failure is often a deploy still propagating or a busy host, so check the file
+   yourself first:
+
+   ```sh
+   curl -sS -D - -o /dev/null https://ashtonfang1.github.io/llm-pacer/sitemap.xml
+   ```
+
+   `HTTP/2 200` with `content-type: application/xml` (the current state) means the
+   file is fine; submit `sitemap.xml` again to record a new request. The host-root
+   `robots.txt` returns 404, which does not block a sitemap.
+4. **Request indexing for the four URLs.** Open **URL inspection**, paste one full
+   URL into the box at the top (`https://ashtonfang1.github.io/llm-pacer/`, then each
+   guide) and press Enter. The report reads "URL is not on Google" until it is
+   indexed. Click **Test live URL** and wait for "URL is available to Google",
+   "Crawl allowed: Yes" and "Page fetch: Successful", then click **Request indexing**
+   and wait for the "Indexing requested" confirmation. This works even while the
+   sitemap still says *Couldn't fetch*. The quota is small and unpublished, so if a
+   request is refused, try that URL again the next day; a request is a priority hint,
+   not a guarantee. **Indexing → Pages** is where the outcome appears.
 
 ### 2. Bing Webmaster Tools (optional)
 
