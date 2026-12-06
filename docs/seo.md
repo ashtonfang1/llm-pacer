@@ -57,23 +57,25 @@ which does not exist, so the sitemap has to be submitted by hand once.
    build if the tag leaves `<head>` or the two values disagree.
 3. **Submit the sitemap.** Open **Indexing → Sitemaps**. The "Add a new sitemap"
    box already shows the property URL as its grey prefix, so type only `sitemap.xml`
-   and press **Submit**; the report lists it as `/sitemap.xml`. The status describes
-   the last request: **Success** means Google fetched and read the file (not that the pages are indexed), and **Couldn't fetch** means it got no usable file. A fetch
-   that worked shows up in the same row: `Type` changes from `Unknown` to `Sitemap`,
-   `Last read` fills in, and `Discovered pages` reads `4`. Open the row for the specific
-   reason when it fails. Google retries for a few days and then stops, and a fetch can
-   fail even for a valid file (host load, transient errors), so check the file yourself
-   first:
+   and press **Submit**. A row reading `/sitemap.xml` is that full address written
+   relative to the property, not a path anyone got wrong. The report shows only the
+   latest request: `Submitted` moves to today as soon as one is recorded, then `Type`
+   changes from `Unknown` to `Sitemap`, `Last read` fills in and `Discovered pages`
+   reads `4` after Google has read the file, which can take a day or two. **Success**
+   means fetched and read, not indexed; **Couldn't fetch** means Google got no usable
+   file, and that can happen to a valid file (host load, transient errors). Check the
+   file yourself before resubmitting, and check back in 24–48 hours instead of pressing
+   Submit daily:
 
    ```sh
    curl -sS -D - -o /dev/null https://ashtonfang1.github.io/llm-pacer/sitemap.xml
    ```
 
    `HTTP/2 200` with `content-type: application/xml` (the current state) means the
-   file is fine; submit `sitemap.xml` again to record a new request. If the box refuses
-   the duplicate, open the row, use the ⋮ menu on its own details page (**Remove
-   sitemap**) and add it again. The host-root `robots.txt` returns 404, which does not
-   block a sitemap.
+   file is fine; submit `sitemap.xml` again to record a new request, and open the row
+   for the specific reason when it fails. If the box refuses the duplicate, open the
+   row, use the ⋮ menu on its own details page (**Remove sitemap**) and add it again.
+   The host-root `robots.txt` returns 404, which does not block a sitemap.
 4. **Request indexing for the four URLs.** Open **URL inspection**, paste one URL into
    the box at the top and press Enter. The four are:
 
