@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>llm-pacer — stop 429 rate limits in Claude Code &amp; Codex</title>
+<title>Stop 429 rate limits in Claude Code &amp; Codex — llm-pacer</title>
 <meta name="description" content="Run Claude Code, Codex, Gemini CLI or a whole key ring behind one free Python proxy that queues bursts, so they stop failing with 429 rate-limit errors.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="ashtonfang1">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="llm-pacer">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="llm-pacer — stop 429 rate limits in your AI coding tools">
+<meta property="og:title" content="Stop 429 rate limits in your AI coding tools — llm-pacer">
 <meta property="og:description" content="A free, zero-dependency Python proxy that makes Claude Code, Codex, Gemini CLI and other AI tools take turns, so bursts stop becoming 429 rate-limit errors. Keys and models stay untouched.">
 <meta property="og:url" content="https://ashtonfang1.github.io/llm-pacer/">
 <meta property="og:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
@@ -21,7 +21,7 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="llm-pacer — stop 429 rate limits in Claude Code &amp; Codex">
+<meta name="twitter:title" content="Stop 429 rate limits in Claude Code &amp; Codex — llm-pacer">
 <meta name="twitter:description" content="Queue, don't fail, don't downgrade. A free local Python proxy that paces bursts from Claude Code, Codex, Gemini CLI and key rings.">
 <meta name="twitter:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
 <meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
@@ -574,6 +574,36 @@ docker run --rm \
           <li><span aria-hidden="true">×</span> Fail a burst it could have queued</li>
         </ul>
         <p class="scope-note">It's a pacer, not a gateway. If you want virtual keys, spend dashboards and model routing, LiteLLM or Portkey are the right tools. This does one thing: keep bursty single-model traffic inside a quota you already have.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="guides">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">Field notes</p>
+        <h2>The 429 you are actually getting.</h2>
+        <p class="section-sub">Three provider-specific write-ups: what the error means, which header to read first, and what actually clears it.</p>
+      </header>
+      <div class="grid-3">
+        <a class="card guide-card" href="guides/claude-code-429.html">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></span>
+          <h3>Claude Code keeps returning 429</h3>
+          <p>A plan usage window and a per-minute API limit are not the same problem. One clears in seconds, the other in hours.</p>
+          <span class="guide-card-more">Read the guide →</span>
+        </a>
+        <a class="card guide-card" href="guides/openai-429.html">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h10M4 18h13"/><path d="m16.5 15.5 2 2 2-2"/></svg></span>
+          <h3>OpenAI returns 429 for two reasons</h3>
+          <p>Too much traffic, or no quota left. The status code is identical and the fixes are opposite.</p>
+          <span class="guide-card-more">Read the guide →</span>
+        </a>
+        <a class="card guide-card" href="guides/gemini-429.html">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span>
+          <h3>Gemini says how long to wait</h3>
+          <p><code>RESOURCE_EXHAUSTED</code> carries a <code>retryDelay</code>. Most clients ignore it and retry into the same full window.</p>
+          <span class="guide-card-more">Read the guide →</span>
+        </a>
       </div>
     </div>
   </section>

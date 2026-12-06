@@ -7,4 +7,10 @@
 - [Keys, key managers and aggregators](https://github.com/ashtonfang1/llm-pacer#keys-key-managers-and-aggregators)
 - [Point your CLI at it](https://github.com/ashtonfang1/llm-pacer#point-your-cli-at-it)
 
+## Guides
+
+- [Claude Code 429 rate limit](https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html): the plan usage window versus the per-minute API limit, and which response headers tell them apart.
+- [OpenAI 429 Too Many Requests](https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html): `rate_limit_exceeded` versus `insufficient_quota`, the `x-ratelimit-*` headers, and why `max_tokens` reserves token headroom.
+- [Gemini 429 RESOURCE_EXHAUSTED](https://ashtonfang1.github.io/llm-pacer/guides/gemini-429.html): per-project, per-model quotas and the `retryDelay` field the error carries.
+
 llm-pacer is MIT licensed and requires Python 3.10+. It works with Claude Code, Codex, Gemini CLI, OpenCode, Goose, Aider and any OpenAI-compatible client, and it never changes the requested model.

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI 429 Too Many Requests: read the headers, then fix it</title>
+<meta name="description" content="An OpenAI 429 means too much traffic, or no quota left: opposite fixes from one status code. How to read error.code and the x-ratelimit headers.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="ashtonfang1">
+<link rel="canonical" href="https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html">
+<meta name="theme-color" content="#06080b">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="llm-pacer">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="OpenAI 429 Too Many Requests: read the headers, then fix it">
+<meta property="og:description" content="A 429 from OpenAI is two different problems wearing one status code. Read the code and the headers before you retry anything.">
+<meta property="og:url" content="https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html">
+<meta property="og:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OpenAI 429 Too Many Requests: read the headers, then fix it">
+<meta name="twitter:description" content="A 429 from OpenAI is two different problems wearing one status code. Read the code and the headers before you retry anything.">
+<meta name="twitter:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
+<meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%230b1018'/%3E%3Crect%20x='7'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%23f5c469'/%3E%3Crect%20x='14.25'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%237ef0b2'/%3E%3Ccircle%20cx='24'%20cy='16'%20r='3'%20fill='%23f5c469'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html#article",
+      "headline": "OpenAI 429 Too Many Requests: read the headers, then fix it",
+      "description": "An OpenAI 429 means too much traffic, or no quota left: opposite fixes from one status code. How to read error.code and the x-ratelimit headers.",
+      "url": "https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html",
+      "mainEntityOfPage": "https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html",
+      "inLanguage": "en",
+      "datePublished": "2026-12-06",
+      "dateModified": "2026-12-06",
+      "author": {
+        "@type": "Person",
+        "name": "ashtonfang1",
+        "url": "https://github.com/ashtonfang1"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "llm-pacer",
+        "url": "https://ashtonfang1.github.io/llm-pacer/"
+      },
+      "isPartOf": {
+        "@id": "https://ashtonfang1.github.io/llm-pacer/#website"
+      },
+      "about": [
+        { "@type": "Thing", "name": "HTTP 429 Too Many Requests" },
+        { "@type": "Thing", "name": "OpenAI API" },
+        { "@type": "Thing", "name": "Codex CLI" }
+      ]
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "llm-pacer",
+          "item": "https://ashtonfang1.github.io/llm-pacer/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "OpenAI 429 Too Many Requests",
+          "item": "https://ashtonfang1.github.io/llm-pacer/guides/openai-429.html"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="../" aria-label="llm-pacer, back to the homepage">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="9" fill="none" stroke="currentColor" stroke-opacity=".22"/>
+        <rect x="8" y="10" width="3" height="12" rx="1.5" fill="#f5c469"/>
+        <rect x="14" y="10" width="3" height="12" rx="1.5" fill="#7ef0b2"/>
+        <circle cx="23" cy="16" r="2.6" fill="#f5c469"/>
+      </svg>
+      <span>llm-pacer</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="../#what">What it does</a>
+      <a href="../#demo">Demo</a>
+      <a href="../#install">Install</a>
+      <a href="../#faq">FAQ</a>
+      <a href="../#advanced">Advanced</a>
+    </nav>
+    <a class="btn btn-ghost btn-sm nav-cta" href="https://github.com/ashtonfang1/llm-pacer">GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+  <article class="wrap guide">
+    <p class="kicker">Guide · OpenAI &amp; Codex</p>
+    <h1>A 429 from OpenAI is two different problems.</h1>
+    <p class="guide-meta">Updated December 2026 · 6 min read</p>
+    <p class="lead">One means <em>slow down</em> and clears on its own in seconds. The other means <em>stop</em>: the balance or the spend cap is gone, and retrying will fail identically for as long as you keep doing it. The status code is the same, so the error body and the response headers are the only way to tell them apart.</p>
+
+    <div class="note">
+      <strong>The one field that matters.</strong> Read <code>error.code</code> before anything else. <code>rate_limit_exceeded</code> and <code>slow_down</code> are pacing problems. <code>insufficient_quota</code>, <code>credit_balance_exhausted</code> and the spend-limit codes are billing problems. Pacing code cannot fix a billing problem.
+    </div>
+
+    <h2>Which 429 do you have?</h2>
+    <div class="tbl">
+      <table>
+        <thead>
+          <tr><th><code>error.code</code></th><th>What it means</th><th>Retry?</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>rate_limit_exceeded</code></td><td>A requests-per-minute or tokens-per-minute ceiling was crossed.</td><td>Yes, after <code>Retry-After</code></td></tr>
+          <tr><td><code>slow_down</code></td><td>Traffic ramped up faster than the limit allows, even though you are under RPM and TPM.</td><td>Yes, at a lower rate</td></tr>
+          <tr><td><code>insufficient_quota</code></td><td>The quota you are drawing on is used up or the key points at the wrong project.</td><td>No — fix billing</td></tr>
+          <tr><td><code>credit_balance_exhausted</code></td><td>No prepaid credits remain.</td><td>No — add credits</td></tr>
+          <tr><td><code>organization_spend_limit_exceeded</code>, <code>project_spend_limit_exceeded</code></td><td>A hard spend cap you configured has been reached.</td><td>No — raise or remove the cap</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The distinction is not academic. Teams have burned an hour watching an exponential backoff do nothing, when the one useful step was to open the billing page two minutes in.</p>
+
+    <h2>The headers tell you which ceiling you hit</h2>
+    <p>OpenAI reports the state of every window on the response, so a single 429 is usually enough to know what to change:</p>
+    <ul>
+      <li><code>x-ratelimit-limit-requests</code>, <code>x-ratelimit-remaining-requests</code>, <code>x-ratelimit-reset-requests</code> — the request window; the reset is a duration such as <code>6m0s</code>, not a timestamp.</li>
+      <li><code>x-ratelimit-limit-tokens</code>, <code>x-ratelimit-remaining-tokens</code>, <code>x-ratelimit-reset-tokens</code> — the token window.</li>
+      <li><code>x-ratelimit-*-project-tokens-*</code> — the same figures when a project-level token limit applies on top.</li>
+      <li><code>Retry-After</code> — seconds to wait. Present on the temporary 429s and the overload 503s, not on the billing ones.</li>
+    </ul>
+    <p>Requests remaining at zero means your burst is too wide. Tokens remaining at zero while requests are fine means your requests are too large.</p>
+
+    <h2>Why a small request still trips the token limit</h2>
+    <p>OpenAI charges a request against the token window using <strong>the greater of</strong> two numbers: the <code>max_tokens</code> you asked for, and an estimate of your input length. A client that always sends <code>max_tokens: 32000</code> reserves thirty-two thousand tokens of headroom for every call, even when the reply turns out to be a two-line patch. The usage is calculated before the model runs, so the actual reply size never gets a say.</p>
+    <p>Setting <code>max_tokens</code> close to the response size you genuinely expect is one of the cheapest fixes available, and it changes nothing about the model or the prompt.</p>
+
+    <h2>Limits belong to the organization and the project, not the key</h2>
+    <p>This is where a key ring usually disappoints people. Rate limits are enforced per organization, per project, per model — so minting five keys inside one project gives you five credentials sharing one ceiling, and all five fail together. Adding keys only helps when the keys genuinely draw on different quotas.</p>
+    <p>llm-pacer reflects that reality: it gives each static key its own queue by default, and <code>lane_by_key: false</code> collapses a shared-quota key ring back into a single lane so the pacer stops treating them as independent budgets. <a href="../#keys">The key-lane details</a>.</p>
+
+    <h2>Fixes that hold</h2>
+    <ol>
+      <li><strong>Read the code first.</strong> Billing 429s and pacing 429s need opposite responses, and only one of them is worth retrying.</li>
+      <li><strong>Right-size <code>max_tokens</code>.</strong> Reserve the output you expect, not the maximum the model can produce.</li>
+      <li><strong>Honour <code>Retry-After</code>.</strong> A backoff that starts at 100&nbsp;ms and climbs is not honouring it; it is adding load to a window that is already full.</li>
+      <li><strong>Cap concurrency.</strong> An agent loop that fans out to a dozen parallel calls will cross a per-minute limit that no single call comes close to.</li>
+      <li><strong>Pace to your real numbers.</strong> Put the actual RPM and TPM for your tier in a config and stay under them, instead of letting the SDK discover the ceiling one 429 at a time.</li>
+      <li><strong>Queue in front of the project.</strong> One queue per project, not one per tool, so three CLIs cannot each think they are within budget.</li>
+    </ol>
+
+    <h2>Point Codex at a pacer</h2>
+    <p><a href="../">llm-pacer</a> queues the burst, paces it to a sliding RPM and TPM window, holds the whole lane when a 429 arrives and replays the identical request after the delay the provider asked for. It never changes your model, and it is stdlib-only Python running on your own machine.</p>
+
+    <div class="cmd">
+      <pre><code>git clone https://github.com/ashtonfang1/llm-pacer
+cd llm-pacer
+python3 -m llm_pacer demo</code></pre>
+      <button class="copy" type="button" data-copy="git clone https://github.com/ashtonfang1/llm-pacer
+cd llm-pacer
+python3 -m llm_pacer demo">Copy</button>
+    </div>
+    <p class="fineprint">No API key needed for the demo. Then leave <code>python3 -m llm_pacer serve</code> running in one terminal and set <code>OPENAI_BASE_URL="http://127.0.0.1:8787/v1"</code> in the shell where you run Codex or any OpenAI-compatible client. <a href="../#install">Full setup</a>.</p>
+
+    <nav class="guide-next" aria-label="More guides">
+      <a href="claude-code-429.html">Claude Code 429: two limits, one code</a>
+      <a href="gemini-429.html">Gemini 429 RESOURCE_EXHAUSTED</a>
+      <a href="../">llm-pacer home</a>
+    </nav>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <span class="brand-text">llm-pacer</span>
+      <p>MIT licensed. No dependencies, no fallbacks, no prompt logs.</p>
+    </div>
+    <nav class="footer-links" aria-label="Project links">
+      <a href="../">Home</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer">GitHub</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer#readme">README</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer/issues">Issues</a>
+    </nav>
+  </div>
+  <div class="wrap footer-fine">
+    <p>Not affiliated with Anthropic, OpenAI or Google. Product names are used only to describe compatibility. Last updated December 2026.</p>
+  </div>
+</footer>
+
+<script src="../app.js" defer></script>
+</body>
+</html>

@@ -1044,6 +1044,143 @@ details p {
 .hero-panel > *:nth-child(1) { animation-delay: 0.12s; }
 .hero-panel > *:nth-child(2) { animation-delay: 0.18s; }
 
+/* ---------- guide pages ---------- */
+
+.guide {
+  max-width: 48rem;
+  padding: clamp(44px, 6vw, 76px) 0 clamp(40px, 6vw, 64px);
+}
+
+
+.guide h1 {
+  font-size: clamp(2.05rem, 4.4vw, 3.05rem);
+  letter-spacing: -0.03em;
+}
+
+.guide-meta {
+  margin-top: 1.1rem;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
+}
+
+.guide .lead {
+  margin-top: 1.5rem;
+  max-width: 40em;
+  font-size: clamp(1.04rem, 1.3vw, 1.16rem);
+}
+
+.guide h2 {
+  margin-top: clamp(2.4rem, 4vw, 3.2rem);
+  font-size: clamp(1.45rem, 2.6vw, 1.95rem);
+  letter-spacing: -0.024em;
+}
+
+.guide h3 {
+  margin-top: 1.8rem;
+  font-size: 1.06rem;
+  color: var(--text);
+}
+
+.guide p {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.72;
+}
+
+.guide p strong,
+.guide li strong { color: var(--text); font-weight: 620; }
+
+.guide ul,
+.guide ol {
+  display: grid;
+  gap: 0.65rem;
+  margin: 1.1rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.68;
+}
+.guide li::marker { color: var(--amber); }
+.guide ul code,
+.guide ol code { font-size: 0.86em; }
+
+.guide .note { margin-top: 1.6rem; }
+.guide .note strong { color: var(--amber); }
+
+.guide .cmd { margin-top: 1.4rem; }
+.guide .fineprint { font-size: 0.84rem; line-height: 1.6; }
+
+.tbl {
+  margin-top: 1.4rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.tbl table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.tbl th,
+.tbl td {
+  padding: 0.75rem 0.9rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.tbl th {
+  font-size: 0.72rem;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  background: rgba(255, 255, 255, 0.025);
+  white-space: nowrap;
+}
+.tbl td { color: var(--muted); }
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl code { white-space: nowrap; }
+
+.guide-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: clamp(2.8rem, 5vw, 4rem);
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--line);
+}
+.guide-next a {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.guide-next a:hover {
+  color: var(--text);
+  border-color: rgba(245, 196, 105, 0.45);
+  background: rgba(245, 196, 105, 0.06);
+}
+
+/* guide cards on the landing page */
+
+.guide-card { display: block; color: inherit; }
+.guide-card h3 { margin-top: 1rem; }
+.guide-card-more {
+  display: inline-block;
+  margin-top: 1rem;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.02em;
+  color: var(--amber);
+}
+.guide-card:hover .guide-card-more { color: #ffe1a4; }
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1020px) {
@@ -1111,6 +1248,9 @@ details p {
   .footer-inner { flex-direction: column; }
   .cmd pre { font-size: 0.74rem; padding-right: 4.6rem; }
   .cmd .copy { top: 0.6rem; right: 0.6rem; }
+  .guide { padding-top: 36px; }
+  .tbl { font-size: 0.86rem; }
+  .tbl th, .tbl td { padding: 0.6rem 0.7rem; }
 }
 
 @media (max-width: 480px) {

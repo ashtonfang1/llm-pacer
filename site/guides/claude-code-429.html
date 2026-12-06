@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code 429 rate limit: what it means and what fixes it</title>
+<meta name="description" content="Claude Code returns 429 for two different reasons: a per-minute API limit or your plan's usage window. How to tell which, and what fixes it.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="ashtonfang1">
+<link rel="canonical" href="https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html">
+<meta name="theme-color" content="#06080b">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="llm-pacer">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Claude Code 429 rate limit: what it means and what fixes it">
+<meta property="og:description" content="Two different ceilings wear the same status code. Here is how to tell which one you hit, and which fixes actually hold.">
+<meta property="og:url" content="https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html">
+<meta property="og:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Claude Code 429 rate limit: what it means and what fixes it">
+<meta name="twitter:description" content="Two different ceilings wear the same status code. Here is how to tell which one you hit, and which fixes actually hold.">
+<meta name="twitter:image" content="https://ashtonfang1.github.io/llm-pacer/assets/social-preview.png">
+<meta name="twitter:image:alt" content="llm-pacer: your AI coding agent doesn't need a faster model, it needs to wait its turn.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%230b1018'/%3E%3Crect%20x='7'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%23f5c469'/%3E%3Crect%20x='14.25'%20y='9'%20width='3.5'%20height='14'%20rx='1.75'%20fill='%237ef0b2'/%3E%3Ccircle%20cx='24'%20cy='16'%20r='3'%20fill='%23f5c469'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html#article",
+      "headline": "Claude Code 429 rate limit: what it means and what fixes it",
+      "description": "Claude Code returns 429 for two different reasons: a per-minute API limit or your plan's usage window. How to tell which, and what fixes it.",
+      "url": "https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html",
+      "mainEntityOfPage": "https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html",
+      "inLanguage": "en",
+      "datePublished": "2026-12-06",
+      "dateModified": "2026-12-06",
+      "author": {
+        "@type": "Person",
+        "name": "ashtonfang1",
+        "url": "https://github.com/ashtonfang1"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "llm-pacer",
+        "url": "https://ashtonfang1.github.io/llm-pacer/"
+      },
+      "isPartOf": {
+        "@id": "https://ashtonfang1.github.io/llm-pacer/#website"
+      },
+      "about": [
+        { "@type": "Thing", "name": "HTTP 429 Too Many Requests" },
+        { "@type": "Thing", "name": "Claude Code" },
+        { "@type": "Thing", "name": "Anthropic API rate limits" }
+      ]
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "llm-pacer",
+          "item": "https://ashtonfang1.github.io/llm-pacer/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Claude Code 429 rate limit",
+          "item": "https://ashtonfang1.github.io/llm-pacer/guides/claude-code-429.html"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="../" aria-label="llm-pacer, back to the homepage">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="9" fill="none" stroke="currentColor" stroke-opacity=".22"/>
+        <rect x="8" y="10" width="3" height="12" rx="1.5" fill="#f5c469"/>
+        <rect x="14" y="10" width="3" height="12" rx="1.5" fill="#7ef0b2"/>
+        <circle cx="23" cy="16" r="2.6" fill="#f5c469"/>
+      </svg>
+      <span>llm-pacer</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="../#what">What it does</a>
+      <a href="../#demo">Demo</a>
+      <a href="../#install">Install</a>
+      <a href="../#faq">FAQ</a>
+      <a href="../#advanced">Advanced</a>
+    </nav>
+    <a class="btn btn-ghost btn-sm nav-cta" href="https://github.com/ashtonfang1/llm-pacer">GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+  <article class="wrap guide">
+    <p class="kicker">Guide · Claude Code</p>
+    <h1>Claude Code keeps returning 429. Here is what actually fixes it.</h1>
+    <p class="guide-meta">Updated December 2026 · 7 min read</p>
+    <p class="lead">A <code>429</code> in Claude Code is almost never one problem. Two completely different ceilings wear the same status code: the per-minute API limit, which clears in seconds, and your plan's usage window, which clears in hours. Treating one like the other is why the usual advice fails.</p>
+
+    <div class="note">
+      <strong>The short version.</strong> If the message shows a reset clock time, it is your plan's usage window — wait, or move that shell to API billing. If it shows <code>rate_limit_error</code> with no clock, it is a per-minute API limit: reduce the burst, then pace it. Retrying harder never fixes either one.
+    </div>
+
+    <h2>Two different limits, one status code</h2>
+    <div class="tbl">
+      <table>
+        <thead>
+          <tr><th>What you are hitting</th><th>Who it applies to</th><th>How long it lasts</th><th>What helps</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>API rate limit (RPM, input tokens/min, output tokens/min)</td>
+            <td>API keys, Bedrock, Vertex</td>
+            <td>Seconds to a minute</td>
+            <td>Smaller or fewer requests, then a paced queue</td>
+          </tr>
+          <tr>
+            <td>Plan usage window</td>
+            <td>Pro and Max subscriptions</td>
+            <td>Hours, with a stated reset time</td>
+            <td>Waiting until the reset, or switching that shell to API billing</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The distinction matters because the first one is a pacing problem, and pacing is solvable. The second is a budget that has already been spent. No proxy, retry loop or clever header can give a subscription more hours in the day.</p>
+
+    <h2>Read the response before you change anything</h2>
+    <p>Anthropic's API returns the state of each window on every response, so you rarely have to guess which ceiling you crossed:</p>
+    <ul>
+      <li><code>retry-after</code> — seconds to wait before this exact request can succeed. Honouring it is the single highest-value fix.</li>
+      <li><code>anthropic-ratelimit-requests-remaining</code> and <code>anthropic-ratelimit-requests-reset</code> — requests left in the minute, and when the window refills (an RFC&nbsp;3339 timestamp).</li>
+      <li><code>anthropic-ratelimit-input-tokens-remaining</code>, <code>anthropic-ratelimit-output-tokens-remaining</code> — the same pair for token windows, where a long context costs you far more than a short one.</li>
+    </ul>
+    <p>If the request limit is exhausted while tokens are plentiful, the burst is too wide. If the token windows are the ones at zero, the requests are too big and sending fewer of them will not help.</p>
+    <div class="note">
+      One exception worth knowing: a 429 caused by reaching your <em>spend cap</em> never carries <code>retry-after</code>. If the header is missing and the message talks about spend, the answer is in the billing console, not in a retry.
+    </div>
+
+    <h2>The fixes, in the order they usually work</h2>
+    <ol>
+      <li><strong>Stop the parallel fan-out.</strong> An agent loop that reads four files at once becomes four requests. Concurrency is what turns a comfortable average into a burst that crosses a per-minute ceiling; serialising tool calls is often the entire fix.</li>
+      <li><strong>Shrink the request, not the model.</strong> Input tokens are metered. Compacting the conversation, reading narrower file ranges and dropping stale context cut the token window far more than switching to a weaker model would — and they do not change the answer you get back.</li>
+      <li><strong>Stop the retry-on-retry.</strong> The SDK already retries with backoff. An outer retry loop stacked on top multiplies traffic during the exact window that is already saturated, which is how a short stall becomes a dead run.</li>
+      <li><strong>Pace to a number you actually own.</strong> Check the real limit for your key in the console, put it in a config, and stay under it. "As fast as possible" is not a limit, and the provider will happily enforce one for you.</li>
+      <li><strong>Only then add keys.</strong> Extra keys help only when each one has its own quota. Rate limits apply to the workspace or organization, so a second key created inside the same workspace shares the same ceiling and simply fails alongside the first.</li>
+      <li><strong>Put one queue in front of all of it.</strong> This is exactly the case <a href="../">llm-pacer</a> exists for.</li>
+    </ol>
+
+    <h2>What llm-pacer changes, and what it cannot</h2>
+    <p>llm-pacer is a small program on your own machine that Claude Code talks to instead of talking to the API directly. It holds the burst in one strict FIFO queue per provider, releases requests against a sliding requests-per-minute and tokens-per-minute window, and when the upstream does answer 429, it stops the whole lane for the delay the response asked for and then replays the identical request. Streaming requests that have to wait get keep-alive frames, so Claude Code's read timer does not drop the socket while it waits.</p>
+    <p>It does not raise your limit, buy quota, or swap your model. It makes a burst arrive at the speed your existing limit permits, which is the part you control.</p>
+
+    <div class="cmd">
+      <pre><code>git clone https://github.com/ashtonfang1/llm-pacer
+cd llm-pacer
+python3 -m llm_pacer demo</code></pre>
+      <button class="copy" type="button" data-copy="git clone https://github.com/ashtonfang1/llm-pacer
+cd llm-pacer
+python3 -m llm_pacer demo">Copy</button>
+    </div>
+    <p class="fineprint">The demo needs no API key and never calls a real provider. Then leave <code>python3 -m llm_pacer serve</code> running and set <code>ANTHROPIC_BASE_URL="http://127.0.0.1:8787"</code> in the shell where you run Claude Code. <a href="../#install">Full setup, including per-tool commands</a>.</p>
+
+    <h2>When it is not a rate limit at all</h2>
+    <ul>
+      <li><strong>401 or 403</strong> — the key is wrong, revoked, or from a different workspace. Pacing a rejected request just gets it rejected politely.</li>
+      <li><strong>529 or 503</strong> — the provider is overloaded. Waiting is correct, and a pacer will do it for you, but nothing on your side is misconfigured.</li>
+      <li><strong>A 429 that never clears even when idle</strong> — check spend caps and credit balance first. An exhausted balance answers 429 until it is topped up.</li>
+    </ul>
+
+    <nav class="guide-next" aria-label="More guides">
+      <a href="openai-429.html">OpenAI 429: read the headers, then fix it</a>
+      <a href="gemini-429.html">Gemini 429 RESOURCE_EXHAUSTED</a>
+      <a href="../">llm-pacer home</a>
+    </nav>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <span class="brand-text">llm-pacer</span>
+      <p>MIT licensed. No dependencies, no fallbacks, no prompt logs.</p>
+    </div>
+    <nav class="footer-links" aria-label="Project links">
+      <a href="../">Home</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer">GitHub</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer#readme">README</a>
+      <a href="https://github.com/ashtonfang1/llm-pacer/issues">Issues</a>
+    </nav>
+  </div>
+  <div class="wrap footer-fine">
+    <p>Not affiliated with Anthropic, OpenAI or Google. Product names are used only to describe compatibility. Last updated December 2026.</p>
+  </div>
+</footer>
+
+<script src="../app.js" defer></script>
+</body>
+</html>
